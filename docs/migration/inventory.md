@@ -7,14 +7,14 @@ green), `tidied` (refactored after the move), `dropped` (with the reason).
 
 | From | Lines | Into | Status |
 |---|---:|---|---|
-| `domain/clock.rs`, `session.rs`, `time_zone.rs` | 574 | `zt-core::time` | todo |
-| `domain/market.rs`, `symbols.rs`, `symbol_match.rs`, `connections.rs` | 1,303 | `zt-core::market` | todo |
-| `domain/series.rs`, `live_candle.rs` | 304 | `zt-core::series` | todo |
-| `domain/drawings/` | 12,161 | `zt-core::drawings` | todo |
-| `domain/layout.rs`, `arrangement.rs`, `chart_settings.rs`, `setting_rows.rs`, `viewport.rs` | 2,724 | `zt-core::layout` | todo |
-| `domain/trading.rs`, `order_planning.rs`, `trading_panels.rs`, `device_paper.rs` | 1,743 | `zt-core::trading` | todo |
-| `domain/replay_steps.rs`, `replay_trading.rs` | 996 | `zt-core::trading` (replay) | todo |
-| `domain/shortcuts.rs`, `quick_ring.rs` | 782 | `zt-core::layout` (input maps) | todo |
+| `domain/clock.rs`, `session.rs`, `time_zone.rs` | 574 | `zt-core::time` | moved |
+| `domain/market.rs`, `symbols.rs`, `symbol_match.rs`, `connections.rs` | 1,303 | `zt-core::market` | moved (except `symbols.rs`: blocked on `application::direct_feed`) |
+| `domain/series.rs`, `live_candle.rs` | 304 | `zt-core::series` | moved |
+| `domain/drawings/` | 12,161 | `zt-core::drawings` | moved |
+| `domain/layout.rs`, `arrangement.rs`, `chart_settings.rs`, `setting_rows.rs`, `viewport.rs` | 2,724 | `zt-core::layout` | moved (except `chart_settings.rs`: blocked on `indicators::studies::bubbles::Rules`) |
+| `domain/trading.rs`, `order_planning.rs`, `trading_panels.rs`, `device_paper.rs` | 1,743 | `zt-core::trading` | moved (except `order_planning.rs`, `device_paper.rs`: blocked on `symbols.rs`) |
+| `domain/replay_steps.rs`, `replay_trading.rs` | 996 | `zt-core::trading` (replay) | moved (except `replay_trading.rs`: blocked on `order_planning.rs`) |
+| `domain/shortcuts.rs`, `quick_ring.rs` | 782 | `zt-core::layout` (input maps) | moved |
 | `domain/pine/` | 16,520 | `zt-pine` | todo |
 | `domain/indicators/`, `footprint.rs` | 7,888 | `zt-studies` | todo |
 | `domain/analysis.rs`, `analysis_checks.rs`, `analysis_tools.rs` | 2,707 | `zt-assistant` | todo |
