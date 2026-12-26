@@ -7,7 +7,9 @@
 
 pub mod arrangement;
 pub mod document;
+pub mod quick_ring;
 pub mod setting_rows;
+pub mod shortcuts;
 pub mod viewport;
 
 pub use document::*;
