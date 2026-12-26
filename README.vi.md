@@ -13,7 +13,7 @@
 <p align="center"><a href="README.md">English</a></p>
 
 <p align="center">
-  <img src="docs/images/hero.webp" alt="Hai chart cạnh nhau trong một workspace ZoneTrading" width="100%">
+  <img src="docs/images/landing-vi.webp" alt="ZoneTrading: chart miễn phí trên Windows, Android và web" width="100%">
 </p>
 
 ---

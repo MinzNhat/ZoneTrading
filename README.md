@@ -20,7 +20,7 @@
 <p align="center"><a href="README.vi.md">Tiếng Việt</a></p>
 
 <p align="center">
-  <img src="docs/images/hero.webp" alt="Two charts side by side in a ZoneTrading workspace" width="100%">
+  <img src="docs/images/landing.webp" alt="ZoneTrading: free charts on Windows, Android and the web" width="100%">
 </p>
 
 ---
