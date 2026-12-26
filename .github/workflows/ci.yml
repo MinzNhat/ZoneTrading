@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Cache Makepad SDK
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: third_party/makepad/sdk
           key: makepad-${{ hashFiles('third_party/makepad/sdk.json', 'third_party/makepad/patches/*') }}
