@@ -7,6 +7,7 @@
 
 pub mod arrangement;
 pub mod document;
+pub mod setting_rows;
 pub mod viewport;
 
 pub use document::*;
