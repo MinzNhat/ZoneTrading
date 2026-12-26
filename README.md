@@ -19,6 +19,10 @@
 
 <p align="center"><a href="README.vi.md">Tiếng Việt</a></p>
 
+<p align="center">
+  <img src="docs/images/hero.webp" alt="Two charts side by side in a ZoneTrading workspace" width="100%">
+</p>
+
 ---
 
 > **Status.** This repository is the new home of ZoneTrading. The app works today in its
@@ -43,6 +47,23 @@
   timeframes, builds workspaces, writes Pine and draws analysis with the app's real tools,
   through your own AI key or any MCP client. It never places orders.
 - **Order flow.** Footprint and liquidity heatmap from real MT5 market depth.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/smc.webp" alt="Smart money study with order blocks, fair value gaps, BOS and CHoCH"><br><sub>Market structure, order blocks and fair value gaps, written in Pine</sub></td>
+    <td width="50%"><img src="docs/images/footprint.webp" alt="Footprint chart with bid and ask volume per price"><br><sub>Footprint from real MT5 market depth</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/pine.webp" alt="Pine editor with code folding and a compiled script"><br><sub>Pine editor: folding, formatting, bilingual reference</sub></td>
+    <td><img src="docs/images/replay.webp" alt="Replay across three charts of the same symbol"><br><sub>Replay across several charts at once</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/search.webp" alt="Symbol search with sources and market tags"><br><sub>Symbol search (Ctrl K) across sources</sub></td>
+    <td><img src="docs/images/settings.webp" alt="Chart settings dialog"><br><sub>Chart settings</sub></td>
+  </tr>
+</table>
 
 ## Numbers
 

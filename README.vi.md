@@ -12,6 +12,10 @@
 
 <p align="center"><a href="README.md">English</a></p>
 
+<p align="center">
+  <img src="docs/images/hero.webp" alt="Hai chart cạnh nhau trong một workspace ZoneTrading" width="100%">
+</p>
+
 ---
 
 > **Trạng thái.** Đây là nhà mới của ZoneTrading. App vẫn chạy ở repo trước và đang được chuyển
@@ -35,6 +39,23 @@
   viết Pine và vẽ phân tích bằng chính công cụ của app, qua API key AI của bạn hoặc bất kỳ MCP
   client nào. Zoni không bao giờ đặt lệnh.
 - **Order flow.** Footprint và heatmap thanh khoản từ độ sâu thị trường MT5 thật.
+
+## Hình ảnh
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/smc.webp" alt="Smart money study with order blocks, fair value gaps, BOS and CHoCH"><br><sub>Cấu trúc thị trường, order block và FVG, viết bằng Pine</sub></td>
+    <td width="50%"><img src="docs/images/footprint.webp" alt="Footprint chart with bid and ask volume per price"><br><sub>Footprint từ độ sâu thị trường MT5 thật</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/pine.webp" alt="Pine editor with code folding and a compiled script"><br><sub>Trình soạn Pine: gập code, định dạng, tài liệu song ngữ</sub></td>
+    <td><img src="docs/images/replay.webp" alt="Replay across three charts of the same symbol"><br><sub>Replay trên nhiều chart cùng lúc</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/search.webp" alt="Symbol search with sources and market tags"><br><sub>Tìm mã (Ctrl K) trên mọi nguồn</sub></td>
+    <td><img src="docs/images/settings.webp" alt="Cài đặt chart dialog"><br><sub>Cài đặt chart</sub></td>
+  </tr>
+</table>
 
 ## Bắt đầu
 
