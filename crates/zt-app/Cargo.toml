@@ -1,0 +1,20 @@
+[package]
+name = "zt-app"
+description = "The ZoneTrading app for Windows, Android and the web."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+zt-ui.workspace = true
+
+[package.metadata.packager]
+identifier = "com.zonetrading.app"
+product_name = "ZoneTrading"
+
+[lints]
+workspace = true

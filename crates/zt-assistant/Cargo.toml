@@ -1,0 +1,15 @@
+[package]
+name = "zt-assistant"
+description = "Zoni: the MCP tool catalogue, command parsing and analysis checks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

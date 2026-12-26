@@ -1,0 +1,120 @@
+diff --git a/code_editor/src/code_editor.rs b/code_editor/src/code_editor.rs
+index d5e8c0f..b644fde 100644
+--- a/code_editor/src/code_editor.rs
++++ b/code_editor/src/code_editor.rs
+@@ -343,6 +343,11 @@ pub struct CodeEditor {
+     gutter_rect: Rect,
+     #[rust]
+     gutter_chars: usize,
++    /// Lines the host marks as the head of a foldable block: the gutter
++    /// draws a chevron after their number and a press on it asks the host
++    /// to fold or unfold (`CodeEditorAction::FoldToggle`).
++    #[rust]
++    fold_marks: Vec<usize>,
+     #[rust]
+     viewport_rect: Rect,
+     #[rust]
+@@ -463,6 +468,37 @@ impl CodeEditor {
+         self.draw_gutter.font_scale = self.base_font_scale;
+     }
+ 
++    /// The lines that head a foldable block (sorted), for the gutter chevrons.
++    pub fn set_fold_marks(&mut self, cx: &mut Cx, marks: Vec<usize>) {
++        if self.fold_marks != marks {
++            self.fold_marks = marks;
++            self.redraw(cx);
++        }
++    }
++
++    /// The marked line whose chevron is under `abs`, if any.
++    fn fold_mark_at(&self, cx: &Cx, session: &CodeSession, abs: Vec2d) -> Option<usize> {
++        if !self.show_gutter || self.fold_marks.is_empty() {
++            return None;
++        }
++        // Columns from where the text starts (the gutter is left of 0), measured the way
++        // `pick_screen` measures, so a host that draws the editor offset still lines up.
++        let area = self.scroll_bars.area();
++        let origin = if area.is_valid(cx) {
++            self.viewport_rect.pos + (area.rect(cx).pos - self.unscrolled_rect.pos)
++        } else {
++            self.viewport_rect.pos
++        };
++        let column = (abs.x - origin.x) / self.cell_size.x;
++        let start = -(self.gutter_pad as f64) - 0.5;
++        if column < start || column >= 0.0 {
++            return None;
++        }
++        let ((position, _), in_gutter) = self.pick_screen(cx, session, abs);
++        let line = position.line_index;
++        (in_gutter && self.fold_marks.binary_search(&line).is_ok()).then_some(line)
++    }
++
+     pub fn metrics(&self, session: &CodeSession) -> CodeMetrics {
+         CodeMetrics {
+             line_advance: self.cell_size.y,
+@@ -1712,6 +1748,13 @@ impl CodeEditor {
+                 }
+             }
+             Hit::KeyDown(ke) => actions.push(CodeEditorAction::UnhandledKeyDown(ke)),
++            // A press on a fold chevron folds or unfolds instead of selecting.
++            Hit::FingerDown(ref fe) if self.fold_mark_at(cx, session, fe.abs).is_some() => {
++                if let Some(line) = self.fold_mark_at(cx, session, fe.abs) {
++                    actions.push(CodeEditorAction::FoldToggle(line));
++                }
++            }
++            Hit::FingerUp(ref fe) if self.fold_mark_at(cx, session, fe.abs).is_some() => {}
+             // A touch that can scroll only acts on the text once it's a tap.
+             Hit::FingerDown(FingerDownEvent { device: DigitDevice::Touch { .. }, .. })
+             | Hit::FingerMove(FingerMoveEvent { device: DigitDevice::Touch { .. }, .. })
+@@ -2083,6 +2126,21 @@ impl CodeEditor {
+                             ),
+                         &buf,
+                     );
++                    if self.fold_marks.binary_search(&line_index).is_ok() {
++                        let folded = session.is_folded(line_index + 1);
++                        let scale = line.scale() * 0.7;
++                        self.draw_gutter.font_scale = self.base_font_scale * scale as f32;
++                        self.draw_gutter.draw_abs(
++                            cx,
++                            dvec2(
++                                self.gutter_rect.pos.x + self.gutter_chars as f64 * self.cell_size.x,
++                                self.gutter_rect.pos.y + origin_y * self.cell_size.y
++                                    + self.cell_offset_y * line.scale()
++                                    + (1.0 - 0.7) * 0.5 * line.scale() * self.cell_size.y,
++                            ),
++                            if folded { "\u{25BA}" } else { "\u{25BC}" },
++                        );
++                    }
+                     line_index += 1;
+                     origin_y += line.height();
+                 }
+@@ -2653,6 +2711,8 @@ impl CodeEditor {
+ pub enum CodeEditorAction {
+     TextDidChange,
+     UnhandledKeyDown(KeyEvent),
++    /// The fold chevron of this line was pressed.
++    FoldToggle(usize),
+     #[default]
+     None,
+ }
+diff --git a/code_editor/src/code_view.rs b/code_editor/src/code_view.rs
+index 9b7d69e..cbea272 100644
+--- a/code_editor/src/code_view.rs
++++ b/code_editor/src/code_view.rs
+@@ -80,6 +80,8 @@ pub enum CodeViewAction {
+     Changed,
+     /// A key the code did not use (Cmd/Ctrl+S and the like), for the host.
+     UnhandledKey(KeyEvent),
++    /// The fold chevron of this line was pressed.
++    FoldToggle(usize),
+     #[default]
+     None,
+ }
+@@ -747,6 +749,7 @@ impl Widget for CodeView {
+                     ..
+                 }) if (modifiers.is_primary() || modifiers.control) && !modifiers.shift && !modifiers.alt => open_goto = true,
+                 CodeEditorAction::UnhandledKeyDown(ke) => cx.widget_action(uid, CodeViewAction::UnhandledKey(ke)),
++                CodeEditorAction::FoldToggle(line) => cx.widget_action(uid, CodeViewAction::FoldToggle(line)),
+                 _ => {}
+             }
+         }

@@ -1,0 +1,19 @@
+--- a/platform/src/os/web/a11y.js	2026-12-25 09:58:11.109231200 +0700
++++ b/platform/src/os/web/a11y.js	2026-12-25 09:58:50.429020800 +0700
+@@ -42,6 +42,16 @@
+         this.resizeObserver = new ResizeObserver(() => this.syncGeometry());
+         this.resizeObserver.observe(app.canvas);
+         this.syncGeometry();
++        // A tablet's tap does not focus the canvas, so a hardware keyboard's keys land on the
++        // page itself: they are the chart's (shortcuts, typing a symbol, holding Ctrl).
++        for (const [type, down] of [["keydown", true], ["keyup", false]]) {
++            window.addEventListener(type, event => {
++                const target = event.target;
++                if (!this.enabled || event.key === "Tab") return;
++                if (target !== document.body && target !== document.documentElement && target !== window) return;
++                this.rawKey(event, down);
++            });
++        }
+     }
+ 
+     liveRegion(politeness) {

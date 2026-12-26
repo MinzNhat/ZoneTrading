@@ -1,0 +1,36 @@
+diff --git a/platform/src/os/web/web.js b/platform/src/os/web/web.js
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -4455,6 +4455,14 @@ export class WasmWebBrowser extends WasmBridge {
+                     else if (ta.value.length == 1 && last_len == ta.value.length) { // its an IME replace
+                         replace_last = true;
+                     }
++                    // A phone keyboard's Enter often comes only as a typed line break (its key
++                    // event says 229): hand it on as the Enter key it is.
++                    if (text_value == '\n' && !replace_last && performance.now() - last_enter > 300) {
++                        const key = {key_code: 13, char_code: 0, is_repeat: false,
++                            time: performance.now() / 1000.0, modifiers: 0};
++                        this.to_wasm.ToWasmKeyDown({key});
++                        this.to_wasm.ToWasmKeyUp({key});
++                    }
+                     // we should send a replace last
+                     if (replace_last || text_value != '\n') {
+                         this.to_wasm.ToWasmTextInput({
+@@ -4514,6 +4522,7 @@ export class WasmWebBrowser extends WasmBridge {
+         })
+ 
+         var ugly_ime_hack = false;
++        var last_enter = -1e9;
+ 
+         this.handlers.on_keydown = e => {
+             this.resume_audio_from_gesture();
+@@ -4550,7 +4559,8 @@ export class WasmWebBrowser extends WasmBridge {
+             }
+             // @end text-input
+             // if we are using arrow keys, home or end
+-            let key_code = e.keyCode;
++            let key_code = e.keyCode === 229 && e.key === 'Enter' ? 13 : e.keyCode;
++            if (key_code === 13) last_enter = performance.now();
+ 
+             if (key_code >= 33 && key_code <= 40) {
+                 ta.value = "";

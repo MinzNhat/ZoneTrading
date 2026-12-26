@@ -1,0 +1,262 @@
+diff --git a/platform/network/src/backend/android.rs b/platform/network/src/backend/android.rs
+index 4eac3eb5..e554bee7 100644
+--- a/platform/network/src/backend/android.rs
++++ b/platform/network/src/backend/android.rs
+@@ -49,19 +49,21 @@ pub(crate) fn connect_platform_socket_stream(
+     ignore_ssl_cert: bool,
+ ) -> io::Result<Box<dyn PlatformSocketStream>> {
+     crate::lan::check_platform_connect("socket stream", host, port)?;
+-    let slot = socket_factory_slot().lock().map_err(|_| {
+-        io::Error::new(
+-            io::ErrorKind::Other,
+-            "android socket stream factory lock poisoned",
+-        )
+-    })?;
++    let factory = {
++        let slot = socket_factory_slot().lock().map_err(|_| {
++            io::Error::new(
++                io::ErrorKind::Other,
++                "android socket stream factory lock poisoned",
++            )
++        })?;
+ 
+-    let factory = slot.as_ref().ok_or_else(|| {
+-        io::Error::new(
+-            io::ErrorKind::Unsupported,
+-            "android socket stream shim not registered by makepad-platform",
+-        )
+-    })?;
++        slot.as_ref().cloned().ok_or_else(|| {
++            io::Error::new(
++                io::ErrorKind::Unsupported,
++                "android socket stream shim not registered by makepad-platform",
++            )
++        })?
++    };
+ 
+     factory.connect(host, port, use_tls, ignore_ssl_cert)
+ }
+diff --git a/platform/network/src/backend/linux/web_socket.rs b/platform/network/src/backend/linux/web_socket.rs
+index 0fc9f77a..9c4436f2 100644
+--- a/platform/network/src/backend/linux/web_socket.rs
++++ b/platform/network/src/backend/linux/web_socket.rs
+@@ -1,7 +1,7 @@
+ use crate::types::{HttpRequest, WebSocketMessage};
+ use crate::web_socket_parser::{
+     WebSocketMessage as ParsedWebSocketMessage, WebSocketMessageFormat, WebSocketMessageHeader,
+-    WebSocketParser, SERVER_WEB_SOCKET_PONG_MESSAGE,
++    WebSocketParser,
+ };
+ use makepad_live_id::LiveId;
+ use std::{
+@@ -179,15 +179,26 @@ pub fn open(
+ fn handle_outgoing_message(stream: &mut SocketStream, msg: WebSocketMessage) -> bool {
+     match msg {
+         WebSocketMessage::Binary(data) => {
+-            let header =
+-                WebSocketMessageHeader::from_len(data.len(), WebSocketMessageFormat::Binary, false);
+-            write_all_no_error(stream, header.as_slice()) || write_all_no_error(stream, &data)
++            let mut header =
++                WebSocketMessageHeader::from_len(data.len(), WebSocketMessageFormat::Binary, true);
++            let mut masked = data;
++            if let Some(mask) = header.mask() {
++                for (i, byte) in masked.iter_mut().enumerate() {
++                    *byte ^= mask[i & 3];
++                }
++            }
++            write_all_no_error(stream, header.as_slice()) || write_all_no_error(stream, &masked)
+         }
+         WebSocketMessage::String(data) => {
+-            let header =
+-                WebSocketMessageHeader::from_len(data.len(), WebSocketMessageFormat::Text, false);
+-            write_all_no_error(stream, header.as_slice())
+-                || write_all_no_error(stream, data.as_bytes())
++            let mut header =
++                WebSocketMessageHeader::from_len(data.len(), WebSocketMessageFormat::Text, true);
++            let mut masked = data.into_bytes();
++            if let Some(mask) = header.mask() {
++                for (i, byte) in masked.iter_mut().enumerate() {
++                    *byte ^= mask[i & 3];
++                }
++            }
++            write_all_no_error(stream, header.as_slice()) || write_all_no_error(stream, &masked)
+         }
+         WebSocketMessage::Closed => true,
+         WebSocketMessage::Opened => false,
+@@ -195,6 +206,19 @@ fn handle_outgoing_message(stream: &mut SocketStream, msg: WebSocketMessage) ->
+     }
+ }
+ 
++fn send_masked_pong(stream: &mut SocketStream, payload: &[u8]) -> bool {
++    let len = payload.len().min(125);
++    let mask = [0x37u8, 0xfa, 0x21, 0x3d];
++    let mut frame = Vec::with_capacity(6 + len);
++    frame.push(0x80 | 10);
++    frame.push(0x80 | (len as u8));
++    frame.extend_from_slice(&mask);
++    for (i, &byte) in payload[..len].iter().enumerate() {
++        frame.push(byte ^ mask[i & 3]);
++    }
++    write_all_no_error(stream, &frame)
++}
++
+ fn parse_incoming(
+     web_socket: &mut WebSocketParser,
+     stream: &mut SocketStream,
+@@ -203,8 +227,8 @@ fn parse_incoming(
+     bytes: &[u8],
+ ) {
+     web_socket.parse(bytes, |result| match result {
+-        Ok(ParsedWebSocketMessage::Ping(_)) => {
+-            if write_all_no_error(stream, &SERVER_WEB_SOCKET_PONG_MESSAGE) {
++        Ok(ParsedWebSocketMessage::Ping(payload)) => {
++            if send_masked_pong(stream, payload) {
+                 *done = true;
+                 let _ = rx_sender.send(WebSocketMessage::Error("Pong message send failed".into()));
+             }
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java
+index 76dd8dcb..1181fdc7 100644
+--- a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java
+@@ -46,8 +46,7 @@ public class MakepadSocketStream {
+ 
+     public synchronized boolean connect(String host, int port, boolean useTls, boolean ignoreSslCert) {
+         try {
+-            Socket socket = new Socket();
+-            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
++            Socket socket = connectTcp(host, port);
+             socket.setKeepAlive(true);
+             // small messages (a headset's poses, input) go out at once, never held back for an
+             // acknowledgement (Nagle with the peer's delayed ACK held them up to ~40 ms)
+@@ -71,6 +70,91 @@ public class MakepadSocketStream {
+         }
+     }
+ 
++    private Socket connectTcp(String host, int port) throws Exception {
++        return connectFast(host, port, CONNECT_TIMEOUT_MS);
++    }
++
++    /// Opens a TCP connection the "Happy Eyeballs" way (RFC 8305): the addresses of both
++    /// families take turns, a new attempt starts every 250 ms while the earlier ones are
++    /// still trying, and the first to connect wins. A network whose IPv4 (or IPv6) is
++    /// broken then costs a quarter of a second, not a full timeout per address.
++    public static Socket connectFast(String host, int port, int timeoutMs) throws Exception {
++        java.net.InetAddress[] all = java.net.InetAddress.getAllByName(host);
++        java.util.ArrayList<java.net.InetAddress> v4 = new java.util.ArrayList<>();
++        java.util.ArrayList<java.net.InetAddress> v6 = new java.util.ArrayList<>();
++        for (java.net.InetAddress addr : all) {
++            (addr instanceof java.net.Inet4Address ? v4 : v6).add(addr);
++        }
++        java.util.ArrayList<java.net.InetAddress> ordered = new java.util.ArrayList<>(all.length);
++        for (int i = 0; i < Math.max(v4.size(), v6.size()); i++) {
++            if (i < v4.size()) ordered.add(v4.get(i));
++            if (i < v6.size()) ordered.add(v6.get(i));
++        }
++        if (ordered.isEmpty()) {
++            throw new java.io.IOException("No addresses resolved for " + host);
++        }
++        if (ordered.size() == 1) {
++            Socket only = new Socket();
++            try {
++                only.connect(new InetSocketAddress(ordered.get(0), port), timeoutMs);
++                return only;
++            } catch (Exception e) {
++                try { only.close(); } catch (Exception ignored) {}
++                throw e;
++            }
++        }
++        final java.util.concurrent.LinkedBlockingQueue<Object> done = new java.util.concurrent.LinkedBlockingQueue<>();
++        final java.util.ArrayList<Socket> tries = new java.util.ArrayList<>();
++        final long deadline = System.currentTimeMillis() + timeoutMs;
++        int started = 0;
++        int finished = 0;
++        Exception lastError = null;
++        Socket winner = null;
++        try {
++            while (winner == null) {
++                if (started < ordered.size()) {
++                    final Socket candidate = new Socket();
++                    final java.net.InetAddress addr = ordered.get(started);
++                    final int left = (int) Math.max(1, deadline - System.currentTimeMillis());
++                    synchronized (tries) { tries.add(candidate); }
++                    started++;
++                    Thread t = new Thread(() -> {
++                        try {
++                            candidate.connect(new InetSocketAddress(addr, port), left);
++                            done.add(candidate);
++                        } catch (Exception e) {
++                            done.add(e);
++                        }
++                    }, "MakepadConnect");
++                    t.setDaemon(true);
++                    t.start();
++                }
++                long wait = started < ordered.size() ? 250 : deadline - System.currentTimeMillis();
++                if (wait <= 0) break;
++                Object got = done.poll(wait, java.util.concurrent.TimeUnit.MILLISECONDS);
++                if (got == null) continue;
++                finished++;
++                if (got instanceof Socket) {
++                    winner = (Socket) got;
++                } else {
++                    lastError = (Exception) got;
++                    if (finished >= ordered.size()) break;
++                }
++            }
++        } finally {
++            synchronized (tries) {
++                for (Socket other : tries) {
++                    if (other != winner) {
++                        try { other.close(); } catch (Exception ignored) {}
++                    }
++                }
++            }
++        }
++        if (winner != null) return winner;
++        if (lastError != null) throw lastError;
++        throw new java.net.SocketTimeoutException("connect to " + host + " timed out");
++    }
++
+     private void startReader() {
+         final InputStream in = mInputStream;
+         mReader = new Thread(() -> {
+@@ -247,12 +331,19 @@ public class MakepadSocketStream {
+             sslContext.init(null, null, new SecureRandom());
+         }
+ 
+-        SSLSocketFactory factory = sslContext.getSocketFactory();
++        SSLSocketFactory factory = ignoreSslCert
++            ? sslContext.getSocketFactory()
++            : javax.net.ssl.HttpsURLConnection.getDefaultSSLSocketFactory();
+         SSLSocket tlsSocket = (SSLSocket) factory.createSocket(plainSocket, host, port, true);
+ 
+-        if (!ignoreSslCert && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+             SSLParameters params = tlsSocket.getSSLParameters();
+-            params.setEndpointIdentificationAlgorithm("HTTPS");
++            if (!ignoreSslCert) {
++                params.setEndpointIdentificationAlgorithm("HTTPS");
++            }
++            if (host != null && !host.isEmpty() && !host.contains(":") && !host.matches("^[0-9.]+$")) {
++                params.setServerNames(java.util.Collections.singletonList(new javax.net.ssl.SNIHostName(host)));
++            }
+             tlsSocket.setSSLParameters(params);
+         }
+ 
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadWebSocket.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadWebSocket.java
+index 79dad99b..522ac217 100644
+--- a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadWebSocket.java
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadWebSocket.java
+@@ -41,11 +41,8 @@ public class MakepadWebSocket {
+             String host = uri.getHost();
+             int port = uri.getPort() == -1 ? 443 : uri.getPort();
+ 
+-            InetSocketAddress address = new InetSocketAddress(host, port);
+-
+-            mSocket = new Socket();
++            mSocket = MakepadSocketStream.connectFast(host, port, ONE_MIN);
+             mSocket.setSoTimeout(0);
+-            mSocket.connect(address, ONE_MIN);
+             //Log.d("Makepad", "Socket connected " + uri.getScheme());
+ 
+             mSocket.setKeepAlive(true);

@@ -1,0 +1,33 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# The Makepad SDK is fetched, never committed (third_party/makepad/sdk.json pins it).
+/third_party/makepad/sdk/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Local data, secrets and signing material
+.env
+.env.*
+*.sqlite
+*.sqlite3
+*.db
+*.p12
+*.jks
+*.keystore
+release.properties
+/data/
+/.local/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

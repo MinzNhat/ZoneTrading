@@ -1,0 +1,102 @@
+diff --git a/code_editor/src/code_editor.rs b/code_editor/src/code_editor.rs
+index 000000000..111111111 100644
+--- a/code_editor/src/code_editor.rs
++++ b/code_editor/src/code_editor.rs
+@@ -1738,7 +1738,7 @@ impl CodeEditor {
+             }) => {
+                 self.animator_play(cx, ids!(focus.on));
+                 cx.set_key_focus_from_user(self.scroll_bars.area());
+-                let ((cursor, affinity), is_in_gutter) = self.pick(session, abs);
++                let ((cursor, affinity), is_in_gutter) = self.pick_screen(cx, session, abs);
+                 session.add_selection(
+                     cursor,
+                     affinity,
+@@ -1775,7 +1775,7 @@ impl CodeEditor {
+                     *old_abs = abs;
+                 }
+                 cx.set_cursor(MouseCursor::Text);
+-                let ((cursor, affinity), _) = self.pick(session, abs);
++                let ((cursor, affinity), _) = self.pick_screen(cx, session, abs);
+                 session.move_to(cursor, affinity, NewGroup::Yes);
+                 // alright how are we going to do scrolling
+                 self.redraw(cx);
+@@ -1796,7 +1796,7 @@ impl CodeEditor {
+                 if self.read_only || self.document_read_only { self.keep_cursor_in_view = KeepCursorInView::Off; return actions; }
+                 *next = cx.new_next_frame();
+                 let abs = *abs;
+-                let ((cursor, affinity), _) = self.pick(session, abs);
++                let ((cursor, affinity), _) = self.pick_screen(cx, session, abs);
+                 session.move_to(cursor, affinity, NewGroup::Yes);
+                 self.redraw(cx);
+             }
+@@ -1808,7 +1808,7 @@ impl CodeEditor {
+     fn select_at(&mut self, cx: &mut Cx, session: &CodeSession, abs: Vec2d, tap_count: u32) {
+         self.animator_play(cx, ids!(focus.on));
+         cx.set_key_focus_from_user(self.scroll_bars.area());
+-        let ((cursor, affinity), is_in_gutter) = self.pick(session, abs);
++        let ((cursor, affinity), is_in_gutter) = self.pick_screen(cx, session, abs);
+         session.set_selection(
+             cursor,
+             affinity,
+@@ -2343,13 +2343,37 @@ impl CodeEditor {
+         &self,
+         session: &CodeSession,
+         position: Vec2d,
+     ) -> ((Position, Affinity), bool) {
+-        let ((position, affinity), gutter) = self.pick_unclamped(session, position);
++        let ((position, affinity), gutter) =
++            self.pick_unclamped_at(session, position, self.viewport_rect.pos);
+         ((session.clamp_position(position), affinity), gutter)
+     }
+ 
+-    fn pick_unclamped(&self, session: &CodeSession, position: Vec2d) -> ((Position, Affinity), bool) {
+-        let position = (position - self.viewport_rect.pos) / self.cell_size;
++    /// Screen-coordinate pick accounting for any parent `Align` shift applied after
++    /// `CodeEditor::draw_walk_editor` (such as centered modals).
++    pub(crate) fn pick_screen(
++        &self,
++        cx: &Cx,
++        session: &CodeSession,
++        position: Vec2d,
++    ) -> ((Position, Affinity), bool) {
++        let area = self.scroll_bars.area();
++        let origin = if area.is_valid(cx) {
++            self.viewport_rect.pos + (area.rect(cx).pos - self.unscrolled_rect.pos)
++        } else {
++            self.viewport_rect.pos
++        };
++        let ((position, affinity), gutter) = self.pick_unclamped_at(session, position, origin);
++        ((session.clamp_position(position), affinity), gutter)
++    }
++
++    fn pick_unclamped_at(
++        &self,
++        session: &CodeSession,
++        position: Vec2d,
++        origin: Vec2d,
++    ) -> ((Position, Affinity), bool) {
++        let position = (position - origin) / self.cell_size;
+ 
+         if position.y < 0.0 {
+             return (
+diff --git a/code_editor/src/code_view.rs b/code_editor/src/code_view.rs
+index 000000000..111111111 100644
+--- a/code_editor/src/code_view.rs
++++ b/code_editor/src/code_view.rs
+@@ -239,14 +239,14 @@ impl WidgetNode for CodeView {
+         self.text.as_ref().len()
+     }
+ 
+-    fn selection_point_to_char_index(&self, _cx: &Cx, abs: DVec2) -> Option<usize> {
++    fn selection_point_to_char_index(&self, cx: &Cx, abs: DVec2) -> Option<usize> {
+         // Use the editor's pick method for precise character mapping
+         let session = self.session.as_ref()?;
+         let rect = self.editor.viewport_rect();
+         if rect.size.y <= 0.0 {
+             return None;
+         }
+-        let ((position, _affinity), _) = self.editor.pick(session, abs);
++        let ((position, _affinity), _) = self.editor.pick_screen(cx, session, abs);
+         let text = self.text.as_ref();
+         Some(CodeView::position_to_byte_offset(text, position))
+     }

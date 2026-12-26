@@ -1,0 +1,13 @@
+name: Feature request
+description: An idea for ZoneTrading.
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: The problem
+      description: What are you trying to do that is hard today?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: The idea
