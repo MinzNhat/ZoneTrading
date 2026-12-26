@@ -262,7 +262,7 @@ impl Stats {
     }
 
     pub fn profit_factor(&self) -> Option<f64> {
-        (self.gross_loss < 0.0).then(|| self.gross_profit / -self.gross_loss)
+        (self.gross_loss < 0.0).then_some(self.gross_profit / -self.gross_loss)
     }
 
     pub fn average_win(&self) -> f64 {

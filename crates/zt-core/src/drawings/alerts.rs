@@ -23,7 +23,7 @@ fn price_at(drawing: &Drawing, time: f64) -> Option<f64> {
     }
     let (start, end) = (drawing.number("time")?, drawing.number("time2")?);
     let rise = drawing.number("price2")? - first;
-    (start != end).then(|| first + rise * (time - start) / (end - start))
+    (start != end).then_some(first + rise * (time - start) / (end - start))
 }
 
 /// Watches the prices of one symbol.
