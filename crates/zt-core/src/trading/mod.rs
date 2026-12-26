@@ -6,6 +6,7 @@
 #![allow(missing_docs, clippy::unwrap_used)]
 
 pub mod orders;
+pub mod replay_steps;
 pub mod trading_panels;
 
 pub use orders::*;
