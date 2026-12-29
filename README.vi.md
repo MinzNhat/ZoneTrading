@@ -24,7 +24,7 @@
   <img alt="Rust 1.100+" src="https://img.shields.io/badge/Rust-1.100%2B-DEA584?style=flat-square&logo=rust&logoColor=black">
   <img alt="UI: Makepad" src="https://img.shields.io/badge/UI-Makepad-0EA5E9?style=flat-square">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-2563EB?style=flat-square"></a>
-  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Phiên bản: v1.0.0" src="https://img.shields.io/badge/Release-v1.0.0-10B981?style=flat-square"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Phiên bản mới nhất" src="https://img.shields.io/github/v/release/MinzNhat/ZoneTrading?label=Release&color=10B981&style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 ---
 
-> **ZoneTrading v1.0.0** - toàn bộ hệ sinh thái ZoneTrading đều được build trực tiếp từ repo này:
+> **ZoneTrading** - toàn bộ hệ sinh thái ZoneTrading đều được build trực tiếp từ repo này:
 > ứng dụng chart, trình quản lý Admin, máy chủ tự host và MT5 Connector. Tải bộ cài Windows tại
 > [Releases](https://github.com/MinzNhat/ZoneTrading/releases/latest) hoặc tự build theo hướng
 > dẫn bên dưới.
