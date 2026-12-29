@@ -77,7 +77,7 @@ impl App {
             }
             Command::ChartType { kind, .. }
                 if seen(self, ids!(kind_pick))
-                    && (*kind != ChartKind::Footprint
+                    && (!matches!(kind, ChartKind::Footprint | ChartKind::Heatmap)
                         || zt_studies::market::footprint::offers_footprint(
                             &self
                                 .workspaces

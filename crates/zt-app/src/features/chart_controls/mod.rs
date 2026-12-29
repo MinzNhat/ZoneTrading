@@ -60,7 +60,9 @@ fn kind_entries(open: ChartKind, footprint: bool, locale: Locale) -> Vec<MenuEnt
     };
     ChartKind::ALL
         .into_iter()
-        .filter(|kind| footprint || *kind != ChartKind::Footprint || *kind == open)
+        .filter(|kind| {
+            footprint || !matches!(kind, ChartKind::Footprint | ChartKind::Heatmap) || *kind == open
+        })
         .map(row)
         .collect()
 }

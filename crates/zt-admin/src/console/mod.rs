@@ -45,7 +45,7 @@ impl Page {
     pub fn of(product: Product) -> &'static [Self] {
         match product {
             Product::Admin => &Self::ADMIN,
-            Product::Connector => &[Self::Account, Self::Mt5, Self::Sources, Self::Logs],
+            Product::Connector => &[Self::Account, Self::Mt5, Self::Logs],
         }
     }
 

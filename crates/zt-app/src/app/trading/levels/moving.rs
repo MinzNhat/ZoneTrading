@@ -256,13 +256,15 @@ impl App {
                     let remaining = (one.quantity - allocated).max(0.0);
                     if let Some(lots) = zt_core::trading::half(remaining) {
                         let clicked = moved.price.is_none();
-                        let near = self.level_step(cx, 0.12).unwrap_or(one.price * 0.003);
+                        let near = self
+                            .level_step_px(cx, 44.0, 0.07)
+                            .unwrap_or(one.price * 0.002);
                         let target_price = moved.price.unwrap_or_else(|| {
                             let sign = if one.buy { 1.0 } else { -1.0 };
                             let step = one
                                 .take_profit
                                 .map(|tp| (tp - one.price) * 0.5)
-                                .filter(|step| step.abs() <= near * 3.0)
+                                .filter(|step| step.abs() <= near * 1.8)
                                 .unwrap_or(near * sign);
                             one.price + step
                         });
@@ -386,11 +388,13 @@ impl App {
                 self.trading.modify(cx, ticket, false, prices, bearer);
             } else {
                 let sign = if one.long { 1.0 } else { -1.0 };
-                let near = self.level_step(cx, 0.06).unwrap_or(one.entry * 0.002);
+                let near = self
+                    .level_step_px(cx, 36.0, 0.05)
+                    .unwrap_or(one.entry * 0.0012);
                 let step = one
                     .take_profit
                     .map(|tp| (tp - one.entry) * 0.5)
-                    .filter(|step| step.abs() <= near * 3.0)
+                    .filter(|step| step.abs() <= near * 1.8)
                     .unwrap_or(near * sign);
                 let trigger = one.entry + step;
                 self.trading
@@ -450,13 +454,15 @@ impl App {
             let remaining = (one.quantity - allocated).max(0.0);
             if let Some(lots) = zt_core::trading::half(remaining) {
                 let clicked = moved.price.is_none();
-                let near = self.level_step(cx, 0.12).unwrap_or(one.entry * 0.003);
+                let near = self
+                    .level_step_px(cx, 44.0, 0.07)
+                    .unwrap_or(one.entry * 0.002);
                 let target_price = moved.price.unwrap_or_else(|| {
                     let sign = if one.long { 1.0 } else { -1.0 };
                     let step = one
                         .take_profit
                         .map(|tp| (tp - one.entry) * 0.5)
-                        .filter(|step| step.abs() <= near * 3.0)
+                        .filter(|step| step.abs() <= near * 1.8)
                         .unwrap_or(near * sign);
                     one.entry + step
                 });

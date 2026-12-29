@@ -36,12 +36,12 @@ PROVIDERS_KEY = "marketProviders"
 # Choices saved before free Binance data existed (version < 2) only ever offered
 # an opt-in spot checkbox; they are read as "use the defaults" once.
 PROVIDERS_VERSION_KEY = "marketProvidersVersion"
-# Version 4 moved VN Stocks into the user's own Connector (no longer shared by the host).
-PROVIDERS_VERSION = 4
-# Binance is fetched by each app; VN Stocks is managed by each user's Connector.
-KNOWN_PROVIDERS: tuple[str, ...] = ()
-PROVIDERS_ADDED: dict[int, tuple[str, ...]] = {}
-MEMBER_PROVIDERS: tuple[str, ...] = ("vn-stock",)
+# Version 5 enables built-in public self-hosted VN & US stock feeds by default.
+PROVIDERS_VERSION = 5
+# Binance is fetched by each app; VN & US Stocks run locally on the user's self-hosted machine.
+KNOWN_PROVIDERS: tuple[str, ...] = ("vn-stock", "us-stock")
+PROVIDERS_ADDED: dict[int, tuple[str, ...]] = {4: ("vn-stock", "us-stock")}
+MEMBER_PROVIDERS: tuple[str, ...] = ("vn-stock", "us-stock")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE = "ZoneTradingServer"
 MODEL_ID = re.compile(r"[A-Za-z0-9._/-]{1,160}")

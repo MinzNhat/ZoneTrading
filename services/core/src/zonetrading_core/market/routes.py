@@ -361,7 +361,7 @@ def _load_us_market_map_cnbc() -> list[dict[str, Any]]:
             seen.add(sym)
             tiles.append(
                 {
-                    "symbol_id": sym,
+                    "symbol_id": f"us-stock:{sym}",
                     "ticker": sym,
                     "price": price,
                     "change_pct": pct,
@@ -713,6 +713,8 @@ def _source_logo_url(registry: MarketDataRegistry, source: str) -> str | None:
         return "https://www.google.com/s2/favicons?domain=binance.com&sz=64"
     if key == "vn-stock":
         return "https://www.google.com/s2/favicons?domain=dnse.com.vn&sz=64"
+    if key == "us-stock":
+        return "https://www.google.com/s2/favicons?domain=finance.yahoo.com&sz=64"
     return None
 
 

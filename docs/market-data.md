@@ -28,3 +28,8 @@ ZoneTrading consumes live and historical market data from two primary feed famil
    - Replay mode enforces a strict cursor boundary across candles, ticks, Footprint, Liquidity
      Heatmap depth snapshots, and indicators — incomplete future candles and post-cursor ticks
      are never leaked into indicators or watch panels.
+5. **Self-Hosted Public Stock Feeds (`vn-stock`, `us-stock`)**
+   - Read-only bar-only stock providers (`vn-stock` via DNSE/VNDirect/SSI and `us-stock` via
+     Yahoo Finance / CNBC fallback) run **strictly on the user's own self-hosted machine for
+     personal use** and are never mounted or redistributed by the shared demo deployment.
+   - Neither provider supports trading, order books, Footprint, or DOM.

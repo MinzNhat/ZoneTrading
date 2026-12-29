@@ -449,6 +449,7 @@
  "settings.provider.binance": "Binance Spot (free public data)",
  "settings.provider.binance-futures": "Binance Futures (USDⓈ-M incl. XAUUSDT, free)",
  "settings.provider.vn-stock": "Vietnam stocks (HOSE/HNX/UPCoM, indices, VN30F; DNSE, free)",
+ "settings.provider.us-stock": "US stocks (NYSE/NASDAQ, S&P 500; Yahoo Finance, free)",
  "settings.reset": "Reset to defaults…",
  "settings.reset_confirm": "Reset the port, access mode, log level and app preferences to defaults? Users, MT5 accounts and keys are kept.",
  "settings.restart_app": "The app must restart to apply this. Restart now?",

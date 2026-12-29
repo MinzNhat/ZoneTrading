@@ -85,9 +85,8 @@ impl Console {
         let count = format!("{online} / {}", states.len());
         blocks.push(fact(Own::LinkAccounts, count, tone));
         let manage = Press::new("goto|mt5", self.own(Own::LinkManage)).primary();
-        let sources = Press::new("goto|sources", self.own(Own::LinkSources));
         let out = Press::new("member.out", self.own(Own::LinkOut)).danger();
-        blocks.push(Block::Buttons(String::new(), vec![manage, sources, out]));
+        blocks.push(Block::Buttons(String::new(), vec![manage, out]));
     }
 
     pub(super) fn member_sources(&self, blocks: &mut Vec<Block>) {

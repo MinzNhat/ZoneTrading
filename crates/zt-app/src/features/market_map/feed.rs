@@ -15,13 +15,6 @@ pub enum MapMarket {
 }
 
 impl MapMarket {
-    pub const ALL: [Self; 4] = [
-        Self::CryptoFutures,
-        Self::CryptoSpot,
-        Self::VnStocks,
-        Self::UsStocks,
-    ];
-
     pub fn build_call(self, api_base: &str) -> HttpCall {
         let base = api_base.trim_end_matches('/');
         match self {
@@ -51,7 +44,7 @@ impl MapMarket {
             Self::CryptoFutures => "binance-futures",
             Self::CryptoSpot => "binance-spot",
             Self::VnStocks => "vn-stock",
-            Self::UsStocks => "",
+            Self::UsStocks => "us-stock",
         }
     }
 
@@ -166,7 +159,7 @@ pub fn parse_us_stocks(body: &[u8]) -> Vec<MapTile> {
             known => known,
         };
         tiles.push(MapTile {
-            symbol_id: sym.to_string(),
+            symbol_id: format!("us-stock:{sym}"),
             ticker: sym.to_string(),
             sector,
             price,
@@ -417,6 +410,7 @@ mod tests {
         let us = parse_us_stocks(us_raw);
         assert_eq!(us.len(), 2);
         assert_eq!(us[0].ticker, "AAPL");
+        assert_eq!(us[0].symbol_id, "us-stock:AAPL");
         assert_eq!(us[0].sector, "Hardware & Chips");
         assert_eq!(us[1].sector, "Software & Cloud");
     }
