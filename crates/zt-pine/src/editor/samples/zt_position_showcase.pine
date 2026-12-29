@@ -1,0 +1,78 @@
+//@version=6
+// ZoneTrading extension showcase: zt.position (not supported on TradingView)
+indicator("ZoneTrading Position Showcase", overlay = true, max_positions_count = 15)
+
+fastLen = input.int(9, "Fast EMA", minval = 2)
+slowLen = input.int(21, "Slow EMA", minval = 3)
+atrLen  = input.int(14, "ATR Length", minval = 1)
+rrRatio = input.float(2.5, "Reward / Risk", minval = 0.5, step = 0.5)
+
+fast = ta.ema(close, fastLen)
+slow = ta.ema(close, slowLen)
+atr  = ta.atr(atrLen)
+
+plot(fast, "Fast EMA", color = #2962ff, linewidth = 1)
+plot(slow, "Slow EMA", color = #ff9800, linewidth = 1)
+
+var zt.position latest = na
+var array<zt.position> history = array.new<zt.position>()
+
+if ta.crossover(fast, slow) and not na(atr)
+    p = zt.position.new(
+        entry = close,
+        stop = close - atr * 1.5,
+        reward_risk = rrRatio,
+        lock_reward_risk = true,
+        x1 = bar_index,
+        x2 = bar_index + 24,
+        profit_color = #10b981,
+        loss_color = #ef4444,
+        profit_opacity = 0.20,
+        loss_opacity = 0.18,
+        fill_style = "gradient",
+        show_fills = true,
+        show_borders = true,
+        border_opacity = 0.40,
+        entry_line_color = #94a3b8,
+        entry_line_width = 1.0,
+        entry_line_style = line.style_dashed,
+        stop_line_style = line.style_solid,
+        target_line_style = line.style_solid,
+        show_progress_fill = true,
+        entry_label = "EMA Long",
+        stop_label = "ATR SL",
+        target_label = "TP",
+        show_prices = true,
+        show_risk_reward = true,
+        show_ticks = false,
+        show_percent = true,
+        show_cash = true,
+        show_quantity = true,
+        show_pnl = true,
+        show_status = true,
+        stats_visibility = "always",
+        stats_format = "full",
+        axis_labels = "all",
+        font_size = 11,
+        account_size = 10000,
+        risk_mode = "percent",
+        risk_pct = 1.0,
+        leverage = 30
+    )
+    latest := p
+    array.push(history, p)
+
+if ta.crossunder(fast, slow) and not na(atr)
+    s = zt.position.new(
+        entry = close,
+        stop = close + atr * 1.5,
+        reward_risk = rrRatio,
+        x1 = bar_index,
+        x2 = bar_index + 20,
+        fill_style = "solid",
+        stats_format = "compact",
+        show_cash = false,
+        show_quantity = false
+    )
+    latest := s
+    array.push(history, s)

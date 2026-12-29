@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="{package_id}"
+    android:versionCode="{version_code}"
+    android:versionName="{version_name}">
+    <uses-sdk android:minSdkVersion="{min_sdk_version}" android:targetSdkVersion="{target_sdk_version}" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The update button downloads the new APK and installs it (Android 12+ without asking
+         once ZoneTrading installed itself). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Native HTTP additionally restricts cleartext to loopback/private literal LAN IPs. -->
+    <application
+        android:label="{label}"
+        android:icon="@mipmap/ic_launcher"
+        android:hardwareAccelerated="true"
+        android:theme="@style/MakepadAppTheme"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:debuggable="{debuggable}"
+        android:usesCleartextTraffic="true"
+        android:enableOnBackInvokedCallback="true">
+        <meta-data android:name="android.max_aspect" android:value="3.0" />
+        <activity
+            android:name=".{class_name}"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode|colorMode|locale|layoutDirection|fontScale|fontWeightAdjustment|mcc|mnc"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustNothing|stateUnchanged"
+            android:theme="@style/MakepadLaunchTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Opens the app again after the update button installed a newer build. -->
+        <receiver
+            android:name="dev.makepad.android.MakepadUpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+</manifest>

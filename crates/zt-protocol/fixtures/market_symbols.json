@@ -1,0 +1,13 @@
+[
+  {
+    "id": "vn-stock:VNM",
+    "name": "VNM",
+    "displayName": "Vinamilk",
+    "category": "STOCK",
+    "digits": 0,
+    "point": 1.0,
+    "isActive": true,
+    "code": "VNM",
+    "source": "vn-stock"
+  }
+]

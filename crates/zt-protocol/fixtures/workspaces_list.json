@@ -1,0 +1,41 @@
+[
+  {
+    "id": "ws-1",
+    "revision": 1,
+    "updatedAt": "2026-01-01T00:00:00+00:00",
+    "document": {
+      "version": 2,
+      "name": "Main",
+      "layout": {
+        "version": 1,
+        "id": "layout-1",
+        "name": "Unnamed Layout",
+        "arrangement": "1",
+        "activePaneId": "p1",
+        "panes": [
+          {
+            "id": "p1",
+            "symbol": "vn-stock:VNM",
+            "timeframe": "1d",
+            "chartType": "candles",
+            "showGrid": false,
+            "settings": {
+              "showBidLine": true,
+              "showAskLine": false,
+              "extensions": {}
+            },
+            "indicators": [],
+            "drawings": [],
+            "drawingSets": {},
+            "viewport": null,
+            "extensions": {}
+          }
+        ],
+        "extensions": {},
+        "schemaVersion": 1
+      },
+      "schemaVersion": 2,
+      "id": "ws-1"
+    }
+  }
+]

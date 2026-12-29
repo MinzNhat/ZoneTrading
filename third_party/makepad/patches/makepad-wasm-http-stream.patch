@@ -1,0 +1,239 @@
+diff --git a/libs/wasm_bridge/src/wasm_bridge.js b/libs/wasm_bridge/src/wasm_bridge.js
+index eafcacbf..de0690fa 100644
+--- a/libs/wasm_bridge/src/wasm_bridge.js
++++ b/libs/wasm_bridge/src/wasm_bridge.js
+@@ -44,7 +44,9 @@ export function init_env(env) {
+         headers_ptr,
+         headers_len,
+         body_ptr,
+-        body_len
++        body_len,
++        max_body_lo,
++        max_body_hi
+     ) => {
+         if (_wasm && _wasm._bridge && _wasm._bridge.js_network_http_request) {
+             _wasm._bridge.js_network_http_request(
+@@ -59,7 +61,9 @@ export function init_env(env) {
+                 headers_ptr,
+                 headers_len,
+                 body_ptr,
+-                body_len
++                body_len,
++                max_body_lo,
++                max_body_hi
+             );
+             return;
+         }
+diff --git a/platform/src/os/web/web.js b/platform/src/os/web/web.js
+index 80131467..264b8311 100644
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -2994,7 +2994,8 @@ export class WasmWebBrowser extends WasmBridge {
+         let headers_raw = this.u8_to_string(headers_ptr, headers_len);
+         let body = body_len > 0 ? this.u8_to_array(body_ptr, body_len) : undefined;
+         let request_key = this.id_to_key(request_id_lo, request_id_hi);
+-        let max_body = max_body_lo + max_body_hi * 4294967296;
++        // Wasm passes u32 as a signed number.
++        let max_body = (max_body_lo >>> 0) + (max_body_hi >>> 0) * 4294967296;
+         let headers = new Headers();
+         for (let line of headers_raw.split("\r\n")) {
+             if (!line) {
+@@ -3025,6 +3026,7 @@ export class WasmWebBrowser extends WasmBridge {
+         }
+         const telemetry = new URLSearchParams(parsed_url.hash.slice(1));
+         const is_archive = telemetry.get("makepad-http") === "archive";
++        const is_stream = telemetry.get("makepad-http") === "stream";
+         const is_archive_range = is_archive && telemetry.get("range") === "1";
+         const tile_keys = telemetry.get("tiles") || "-";
+         const priority = Number(telemetry.get("priority") || Number.MAX_SAFE_INTEGER);
+@@ -3046,6 +3048,7 @@ export class WasmWebBrowser extends WasmBridge {
+             host_key,
+             is_archive,
+             is_archive_range,
++            is_stream,
+             tile_keys,
+             priority,
+             range_bytes,
+@@ -3111,13 +3114,15 @@ export class WasmWebBrowser extends WasmBridge {
+                 }
+             }
+         }
++        // A streamed answer may think for a while before its first byte.
++        const stall_seconds = entry.is_stream ? 90 : 20;
+         const arm_stall_timer = () => {
+             if (entry.stall_timer !== null) {
+                 window.clearTimeout(entry.stall_timer);
+             }
+             entry.stall_timer = window.setTimeout(() => {
+-                entry.controller.abort("HTTP request stalled for 20 seconds after dispatch");
+-            }, 20000);
++                entry.controller.abort(`HTTP request stalled for ${stall_seconds} seconds after dispatch`);
++            }, stall_seconds * 1000);
+         };
+         arm_stall_timer();
+         this.exports.wasm_network_http_progress(
+@@ -3158,10 +3163,21 @@ export class WasmWebBrowser extends WasmBridge {
+                         entry.controller.abort();
+                         throw "response body exceeds configured limit";
+                     }
++                    if (entry.is_stream) {
++                        const chunk_u8 = this.array_to_u8(item.value);
++                        this.exports.wasm_network_http_chunk(
++                            entry.request_id_lo,
++                            entry.request_id_hi,
++                            response.status,
++                            chunk_u8.ptr,
++                            chunk_u8.len
++                        );
++                        continue;
++                    }
+                     chunks.push(item.value);
+                 }
+             }
+-            let response_body = new Uint8Array(response_body_len);
++            let response_body = new Uint8Array(entry.is_stream ? 0 : response_body_len);
+             let body_at = 0;
+             for (const chunk of chunks) {
+                 response_body.set(chunk, body_at);
+@@ -3171,7 +3187,7 @@ export class WasmWebBrowser extends WasmBridge {
+             let body_u8 = this.array_to_u8(response_body);
+             entry.response_bytes = response_body.length;
+             if (response.status >= 400) {
+-                console.error("[makepad][http][fail]", response.status, entry.fetch_url);
++                console.error("[makepad][http][fail]", response.status, entry.is_stream ? entry.host_key : entry.fetch_url);
+             }
+             this.exports.wasm_network_http_response(
+                 entry.request_id_lo,
+@@ -3188,7 +3204,7 @@ export class WasmWebBrowser extends WasmBridge {
+             console.error(
+                 "[makepad][http][err]",
+                 entry.method,
+-                entry.fetch_url,
++                entry.is_stream ? entry.host_key : entry.fetch_url,
+                 "" + error,
+                 `tiles=${entry.tile_keys}`
+             );
+diff --git a/platform/src/os/web/web_network.rs b/platform/src/os/web/web_network.rs
+index 3c3d8849..da906244 100644
+--- a/platform/src/os/web/web_network.rs
++++ b/platform/src/os/web/web_network.rs
+@@ -49,6 +49,7 @@ fn js_network_ws_send_binary(
+ struct PendingHttp {
+     public_request_id: LiveId,
+     sink: EventSink,
++    streaming: bool,
+ }
+ 
+ #[derive(Default)]
+@@ -108,14 +109,13 @@ fn emit_http_response(
+             state.by_public.remove(&pending.public_request_id);
+             pending
+         };
+-        if let Err(e) = pending.sink.emit(NetworkResponse::HttpResponse {
+-            request_id: pending.public_request_id,
+-            response: HttpResponse::from_header_string(
+-                metadata_id,
+-                status_code,
+-                headers,
+-                Some(body),
+-            ),
++        let request_id = pending.public_request_id;
++        let response =
++            HttpResponse::from_header_string(metadata_id, status_code, headers, Some(body));
++        if let Err(e) = pending.sink.emit(if pending.streaming {
++            NetworkResponse::HttpStreamComplete { request_id, response }
++        } else {
++            NetworkResponse::HttpResponse { request_id, response }
+         }) {
+             crate::log!("wasm http: response {} could not be delivered: {e:?}", pending.public_request_id);
+         }
+@@ -142,6 +142,28 @@ fn emit_http_error(&self, internal_request_id: LiveId, metadata_id: LiveId, mess
+         });
+     }
+ 
++    fn emit_http_chunk(&self, internal_request_id: LiveId, status_code: u16, body: Vec<u8>) {
++        let pending = {
++            let state = match self.http.lock() {
++                Ok(state) => state,
++                Err(_) => return,
++            };
++            let Some(pending) = state.by_internal.get(&internal_request_id) else {
++                return;
++            };
++            (pending.public_request_id, pending.sink.clone())
++        };
++        let _ = pending.1.emit(NetworkResponse::HttpStreamChunk {
++            request_id: pending.0,
++            response: HttpResponse::from_header_string(
++                LiveId(0),
++                status_code,
++                String::new(),
++                Some(body),
++            ),
++        });
++    }
++
+     fn emit_http_progress(&self, internal_request_id: LiveId, loaded: u64, total: u64) {
+         let pending = {
+             let state = match self.http.lock() {
+@@ -268,6 +290,7 @@ fn http_start(
+                 PendingHttp {
+                     public_request_id: request_id,
+                     sink,
++                    streaming: request.is_streaming,
+                 },
+             );
+         }
+@@ -275,7 +298,11 @@ fn http_start(
+         let metadata_id = request.metadata_id;
+         let method = request.method;
+         let headers_string = request.get_headers_string();
+-        let url = request.url;
++        let mut url = request.url;
++        if request.is_streaming {
++            // Read and removed by `js_network_http_request`; never reaches the server.
++            url.push_str("#makepad-http=stream");
++        }
+         let body = request.body.unwrap_or_default();
+         let max_body = request.max_response_body_bytes;
+         let method_string = method.as_str().to_string();
+@@ -486,6 +513,25 @@ pub(crate) fn install_network_backend_shim() {
+     );
+ }
+ 
++#[export_name = "wasm_network_http_chunk"]
++pub unsafe extern "C" fn wasm_network_http_chunk(
++    request_id_lo: u32,
++    request_id_hi: u32,
++    status_code: u32,
++    body_ptr: u32,
++    body_len: u32,
++) {
++    let Some(backend) = shim_backend() else {
++        return;
++    };
++    let body = WasmDataU8::take_ownership(body_ptr, body_len, body_len).into_vec_u8();
++    backend.emit_http_chunk(
++        LiveId::from_lo_hi(request_id_lo, request_id_hi),
++        status_code as u16,
++        body,
++    );
++}
++
+ #[export_name = "wasm_network_http_progress"]
+ pub unsafe extern "C" fn wasm_network_http_progress(
+     request_id_lo: u32,
+diff --git a/platform/src/os/web/web_worker.js b/platform/src/os/web/web_worker.js
+index 554c93bb..f8b81636 100644
+--- a/platform/src/os/web/web_worker.js
++++ b/platform/src/os/web/web_worker.js
+@@ -227,7 +227,8 @@ onmessage = async function (e) {
+             let body = body_len > 0 ? u8_to_array(body_ptr, body_len) : undefined;
+             let controller = new AbortController();
+             let request_key = id_to_key(request_id_lo, request_id_hi);
+-            let max_body = max_body_lo + max_body_hi * 4294967296;
++            // Wasm passes u32 as a signed number.
++            let max_body = (max_body_lo >>> 0) + (max_body_hi >>> 0) * 4294967296;
+             network_http_requests.set(request_key, controller);
+ 
+             let headers = new Headers();

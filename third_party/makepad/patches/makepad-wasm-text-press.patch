@@ -1,0 +1,35 @@
+diff --git a/platform/src/os/web/a11y.js b/platform/src/os/web/a11y.js
+index 1059411d..819979c6 100644
+--- a/platform/src/os/web/a11y.js
++++ b/platform/src/os/web/a11y.js
+@@ -31,6 +31,10 @@ export class MakepadA11y {
+                 if (this.enabled && event.key !== "Tab") this.rawKey(event, down);
+             });
+         }
++        this.pressInText = false;
++        window.addEventListener("mousedown", event => {
++            this.pressInText = this.layer.contains(event.target);
++        }, true);
+         window.addEventListener("focus", () => this.syncFocus());
+         window.addEventListener("scroll", () => this.syncGeometry(), true);
+         this.resizeObserver = new ResizeObserver(() => this.syncGeometry());
+@@ -117,9 +121,18 @@ export class MakepadA11y {
+             });
+             el.addEventListener("select", () => this.select(node.id));
+             // Native text selection must not also hit the canvas's window-level pointer handlers.
+-            for (const type of ["mousedown", "mouseup", "mousemove", "touchstart", "touchmove", "touchend"]) {
++            for (const type of ["mousedown", "touchstart", "touchmove", "touchend"]) {
+                 el.addEventListener(type, event => event.stopPropagation());
+             }
++            // A press on the canvas can focus this field, which then lies under the pointer when
++            // the button is released. The canvas must see the end of a press it has seen begin,
++            // or its widgets stay pressed.
++            for (const type of ["mouseup", "mousemove"]) {
++                el.addEventListener(type, event => {
++                    const pressed = type === "mouseup" || event.buttons !== 0;
++                    if (!pressed || this.pressInText) event.stopPropagation();
++                });
++            }
+         }
+         el.addEventListener("focus", () => {
+             this.app.text_area = this.isText(this.nodes.get(node.id)) ? el : null;

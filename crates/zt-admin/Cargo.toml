@@ -1,0 +1,22 @@
+[package]
+name = "zt-admin"
+description = "The self-host launcher: runs the server and makes personal app builds."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+makepad-widgets.workspace = true
+serde_json.workspace = true
+zt-ui.workspace = true
+
+[package.metadata.packager]
+identifier = "com.zonetrading.admin"
+product_name = "ZoneTrading Admin"
+
+[lints]
+workspace = true

@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+# The fetched Makepad SDK is its own workspace.
+exclude = ["third_party"]
+default-members = ["crates/zt-app"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.100"
+license = "AGPL-3.0-only"
+repository = "https://github.com/MinzNhat/ZoneTrading"
+authors = ["ZoneTrading contributors"]
+publish = false
+
+[workspace.dependencies]
+# Our crates. A crate is listed here when another crate starts using it; which crate may
+# use which is written in docs/architecture.md and checked by scripts/check_layers.py.
+zt-application = { path = "crates/zt-application" }
+zt-assistant = { path = "crates/zt-assistant" }
+zt-core = { path = "crates/zt-core" }
+zt-pine = { path = "crates/zt-pine" }
+zt-protocol = { path = "crates/zt-protocol" }
+zt-studies = { path = "crates/zt-studies" }
+zt-ui = { path = "crates/zt-ui" }
+
+# Third party.
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# Makepad, pinned by third_party/makepad/sdk.json and fetched by scripts/setup-sdk.
+makepad-widgets = { path = "third_party/makepad/sdk/widgets", default-features = false }
+makepad-code-editor = { path = "third_party/makepad/sdk/code_editor" }
+makepad-windows-sys = { path = "third_party/makepad/sdk/libs/windows/sys" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.dev]
+debug = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

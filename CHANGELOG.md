@@ -1,0 +1,146 @@
+# Changelog
+
+All notable changes are written here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-29
+
+First public open-source release of ZoneTrading (Windows, Web, Android via Windows host, and self-hosted Core + MT5 Connector).
+
+### Added
+
+- **Platform Support & Non-Tech Onboarding**: added Platform Support matrix (Windows, Web, Android APK via Windows host, Linux/macOS self-build), 3-step Non-Tech Quick Start guides in README and GitHub Release notes, and expanded MCP client configuration snippets in `docs/mcp.md`.
+
+### Fixed
+
+- **Admin & Connector Localization**: replaced the stub `Translator` in `zonetrading_core.desktop.host_api` with bundled `en.json` / `vi.json` dictionaries synced with `zt-admin`, eliminating raw keys such as `mt5.test.ok`, `mt5.error.*`, `mt5.algo.*`, `data.restore.*`, and `users.error.*` in desktop/connector notices. Added all missing `member.*` connector error translations and safe fallback handling.
+- **Security Hardening**: added zip-bomb protection (entry cap, manifest cap, total uncompressed cap, and bounded stream reads) to `read_backup`, ASCII guards before byte slicing in external calendar/RSS date parsers, and trimmed constant-time (`hmac.compare_digest`) password comparison in `Mt5Service`.
+- **Core Lifespan & Cleanup**: migrated FastAPI `@app.on_event` hooks in `live_trading` and `paper_monitor` into `create_app`'s `lifespan` context manager (0 deprecation warnings in pytest), unified Core's runtime `__version__` with `pyproject.toml`, and removed ~445 lines of dead right/bottom News panel code.
+
+## [0.7.4]
+
+### Added
+
+- **Multi-Market News Terminal**: dedicated `News` route aggregating live Tree News, FinancialJuice, MarketWatch, and VnExpress feeds alongside an interactive Economic Calendar, plus smart pair-matched calendar markers directly on each chart.
+- **GPU-Interpolated Liquidity Heatmap**: smooth 2D-texture bilinear GPU heatmap renderer with full Y-axis coverage, persistent depth across timeframe switches, and DOM rendered cleanly above candles with reset/TF margin.
+- **Market Map (Treemap & Voronoi)**: dedicated Market Map route supporting Crypto Spot, Crypto Futures, US Stocks, and Vietnamese Stocks in both Treemap and Voronoi layouts with customizable color scales.
+- **UI & Input Polish**: crisp high-contrast caret and selection highlight across all text inputs and inline drawing text editors (with arrow-key cursor navigation and `Ctrl+A`), one-click Copy button on Pine runtime error notices, and 4 new demo screenshots in README.
+
+### Security
+
+- Sanitized untrusted external news article URLs (`http://` / `https://` only), enforced strict HTTP/WebSocket origin checks and message size caps in Core, and pinned baseline security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy`).
+
+## [0.6.9]
+
+### Fixed
+
+- **Connector MT5 Auto-Recovery**: saved workspace charts pointing to a restarted or updated Connector now automatically rebind to the online connector and reload candles/ticks (and clicking Retry refreshes online connectors too).
+- **Bookmap-Style Liquidity Heatmap**: replaced overlapping red/green smudges with a crisp thermal palette (indigo -> cyan -> gold) distinct from Footprint text, non-overlapping time buckets, and a live right-edge resting-liquidity histogram with top Ask/Bid wall volume labels.
+
+## [0.6.8]
+
+### Added
+
+- **Client-Direct Binance Footprint**: Spot and Futures symbols now offer Footprint charts directly from Binance's public `aggTrades` endpoint (zero server load, real buy/sell aggressor volume, Bid x Ask / Delta / POC / Imbalances / Hover Window).
+- **Live In-App Binance Liquidity Heatmap**: rolling in-memory recorder polling real Binance 100-level order-book depth snapshots every 2s, rendered behind Footprint bars with 95th-percentile intensity scaling, Replay cursor cutoff, and a **Liquidity heatmap (live)** toggle in Chart Settings.
+- **Drawing Handles & News UX**: added 4 single-axis edge midpoint handles to Rectangle / Ellipse / Triangle / Date-Price Range, added the 4th parallel corner handle to Parallel / Flat / Disjoint / Fib Channels, and added a **Filters** toggle button in the right panel's News tab.
+
+### Fixed
+
+- Fixed tablet-width layout oscillation when the right panel is open.
+- Fixed AI chat input soft-wrapping on tablet and desktop.
+
+## [0.6.7]
+
+### Added
+
+- **Zoni MCP Full Drawing & UI Animations**:
+  - Full support for all rail drawing tools and 27 styling/settings fields (`lineStyle`, `width`, `textColor`, `fontSize`, `textAlign`, `textPosition`, `visibleTimeframes`, per-level `fibLevels` colors/styles/widths, `fibSettings`, `toolOptions`, `rectangleSettings`, `positionSettings`).
+  - Animated `DrawingBar` popovers and **Drawing Settings** dialog interactions during `draw` and `update_drawing`, plus multi-wave **Ctrl + Marquee** selection and trash-button deletion for `delete_drawings`.
+  - Updated MCP `SERVER_INSTRUCTIONS` with `0.5px` default stroke width, exact swing-pivot anchoring for BOS/CHoCH/MSS (`extend_bars: 0`, centered label), LTF + 1 level `visibleTimeframes`, and theme/candle-matched colors.
+- **Self-Hosted Connector & Sources**:
+  - Client-managed data sources (including VN Stocks) with auto-start on launch in ZoneTrading Connector.
+  - Direct client-side Binance REST/WebSocket candles and order books (DOM).
+- **Admin & Governance**:
+  - Automatic update checks and in-place installer support in `zt-admin` from GitHub Releases.
+  - Added `CLA.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and hardened security checks across Core, Connector, and Admin.
+
+### Fixed
+
+- Smart auto-scroll in Zoni chat (follows new messages automatically, pauses immediately when scrolling up, resumes at the bottom or when sending).
+- Fixed bottom-right toast notification close (`×`) button hit-testing.
+- Fixed self-hosted MCP `/ws/ai` wire format (`call`, `answer`, `image_part`).
+- Fixed MT5 live tick streaming and candle updates, Fibonacci circle/spiral/speed resistance anchor stability, cursor hover state reset, and watchlist/connector UI polish.
+
+## [0.6.0]
+
+### Added
+
+- **Phase 9 (Server)**: moved `zonetrading_core` (`accounts`, `documents`, `market`, `trading`,
+  `connector`, `mt5`, `assistant`, `app`, `desktop`) into `services/core` with `HostPolicy`
+  (ADR 0002), self-hosted MCP (`/api/ai/link`, `/ws/ai`, `/mcp/{token}`), `hostData` toggle in
+  `zt-admin`, and revisioned `/api/profile/paper` sync.
+- **Phase 9i (Contracts)**: typed REST and WebSocket contracts in `zt-protocol` backed by
+  shared fixtures in `crates/zt-protocol/fixtures/`, `features` capability advertisement in
+  `/api/auth/config`, and `ZT_ADMIN_CORE` source-run support.
+- **Phase 10 (Connector & EA)**: moved `zonetrading_connector` into `services/connector` with
+  standalone `rules.py` parity checks, enforced `clean_server` URL validation, and moved
+  `ZoneTradingFast.mq5` into `services/connector/ea/`.
+- **Phase 11 (Packaging & Releases)**: added `packaging/windows/{server_entry.py,zonetrading_server.spec,admin.iss,app.iss,Vietnamese.isl,assets/}`,
+  `packaging/build_release.py`, `.github/workflows/release.yml`, packaging & build-from-source
+  docs, and first-run `lang.txt` detection in `zt-admin`.
+
+### Migration history
+
+- The layered workspace: `zt-core`, `zt-pine`, `zt-studies`, `zt-quant`, `zt-protocol`,
+  `zt-application`, `zt-assistant`, `zt-ui`, `zt-app`, `zt-admin`, with the layer check.
+- The self-host server and connector packages, and the personal hosting policy.
+- Makepad SDK setup at a pinned revision with ZoneTrading's 29 patches.
+- Phase 1 pure domain moved into `zt-core`: `time`, `market` (`types`, `connector_ids`,
+  `symbols`, `symbol_match`, `connections`), `series`, `layout` (`arrangement`, `document`,
+  `viewport`, `setting_rows`, `shortcuts`, `quick_ring`), `drawings`, `trading` (`orders`,
+  `order_planning`, `trading_panels`, `replay_steps`, `replay_trading`, `device_paper`) with
+  130 unit tests passing.
+- Phase 2 Pine Script engine moved verbatim into `zt-pine` (lexer, parser, formatter,
+  evaluator, TA/arrays/matrix/tables/drawings/strategy/broker libraries, catalog, examples,
+  samples) with 77 unit tests passing (9 indicator-dependent tests deferred to Phase 3).
+- Phase 3 indicators, market studies (`averages`, `settings`, `pine_tables`, `pine_view`,
+  `studies/{bubbles,ict,series,structure,trendlines,watch}`) and `footprint` moved verbatim
+  into `zt-studies` (26 unit tests passing), together with the 9 deferred Pine scene tests in
+  `crates/zt-studies/tests/pine_scene.rs` (8 passed, 1 `#[ignore]`).
+- `chart_settings` moved verbatim into `zt-application::chart_settings` alongside
+  `services/core/zonetrading_core/chart_settings_fields.json` (5 unit tests passing).
+- Phase 4 use cases, runtime, and PDF writer moved verbatim into `zt-application`:
+  `runtime/`, `auth`, `candle_page`, `direct_feed` (re-exporting connector id helpers from
+  `zt-core::market::connector_ids`), `drawings`, `sample_market`, `session` (`ShellSession`
+  re-exported at crate root), `workspaces`, `pdf/`, and `examples/resource_probe.rs` (43 new
+  unit tests; 48 total passing in `zt-application`).
+- Phase 5 Zoni assistant moved verbatim into `zt-assistant`: `analysis`, `analysis_checks`,
+  `analysis_tools`, `chat`, `tools`, `SYSTEM`, and root re-exports (26 unit tests passing;
+  no dependency on `Broker` or order execution).
+- Phase 6 design system moved verbatim into `zt-ui`: `tokens`, `components/` (25 modules and
+  `loader_cells.bin`), keeping `makepad_widgets` re-exported (11 unit tests passing).
+- Phase 6b batch 1: `zt-pine/src` grouped into `source/`, `run/`, `library/`, `output/`,
+  `editor/` (`zt_pine::editor::{catalog, names, examples}`), and `tests/` with all 77 unit
+  tests and 9 `zt-studies` scene tests unchanged.
+- Phase 6b batch 2: split `zt-pine`'s two largest logic files into modules by concern —
+  `run/eval/{mod,cell,statements,expressions,args}.rs` and
+  `library/drawings/{mod,args,position/{mod,create,read,setters}}.rs` — with all 77 unit
+  tests unchanged (`editor/catalog.rs` kept intact as static docs data).
+- Phase 6b batch 3: reorganized `zt-studies/src` into `registry/`, `indicator/`, `averages`,
+  `settings`, `pine/{view/{mod,plots,drawings},tables}`, and
+  `market/{bubbles,footprint,ict/engine/{mod,time,levels,imbalances,scene},series,structure,trendlines,watch}`,
+  with all 26 unit tests and 9 Pine scene integration tests unchanged.
+- Phase 6b batch 4: reorganized `zt-core` — lifted `trading_panels` into
+  `zt-application::panels` and `quick_ring`/`shortcuts` into `zt-application::preferences`
+  (10 tests moved cleanly: `zt-core` 120, `zt-application` 58; total 178 preserved), moved
+  `setting_rows` to `zt-core::setting_rows`, and split `drawings/board/` and
+  `drawings/settings/` by concern (no file in `zt-core` exceeds 1,000 lines).
+- Phase 7a: moved the full `ZoneTrading` app (`app/src`, `resources/`, `build.rs`, and
+  `packaging/windows/windows_resource.rs`) verbatim into `crates/zt-app` (binary
+  `zonetrading`), rewiring imports to the layered crates (`zt-core`, `zt-pine`, `zt-studies`,
+  `zt-application`, `zt-assistant`, `zt-ui`) with all 34 unit tests passing and
+  `target/release/zonetrading.exe` building cleanly.

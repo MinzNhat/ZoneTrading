@@ -1,0 +1,85 @@
+//@version=6
+indicator("Stress 11 · Every Pine drawing", overlay = true, max_lines_count = 100, max_boxes_count = 50, max_labels_count = 100, max_polylines_count = 10)
+// ── Trade idea: entry, stop and two targets drawn like a position tool ──
+riskAtr = input.float(1.5, "Stop (× ATR)", minval = 0.2, step = 0.1)
+rr1 = input.float(1.5, "Target 1 (R)", minval = 0.5, step = 0.5)
+rr2 = input.float(3.0, "Target 2 (R)", minval = 0.5, step = 0.5)
+lookback = input.int(40, "Idea started (bars ago)", minval = 10)
+atr = ta.atr(14)
+fast = ta.ema(close, 9)
+slow = ta.ema(close, 21)
+trend = ta.ema(close, 50)
+// ── Every plot style ──
+plot(fast, "EMA 9 (colour per bar)", fast > slow ? color.lime : color.red, 2)
+plot(slow, "EMA 21 (step line)", color.new(color.orange, 20), 1, plot.style_stepline)
+p50 = plot(trend, "EMA 50", color.new(color.blue, 30))
+pLow = plot(trend - atr * 2, "Band low", color.new(color.blue, 70))
+fill(p50, pLow, color.new(color.blue, 92), "Band")
+plot(ta.sar(0.02, 0.02, 0.2), "SAR", color.new(color.gray, 20), style = plot.style_circles)
+plot(ta.vwap(hlc3), "VWAP", color.new(color.fuchsia, 30), style = plot.style_cross)
+// ── Marks: shape, char, arrow ──
+crossUp = ta.crossover(fast, slow)
+crossDown = ta.crossunder(fast, slow)
+plotshape(crossUp, "Cross up", shape.triangleup, location.belowbar, color.lime, size = size.small, text = "UP")
+plotshape(crossDown, "Cross down", shape.triangledown, location.abovebar, color.red, size = size.small, text = "DN")
+plotchar(ta.pivothigh(high, 5, 5), "Pivot high", "◆", location.abovebar, color.yellow, offset = -5, size = size.tiny)
+plotarrow(crossUp ? 1 : crossDown ? -1 : na, "Arrows", color.lime, color.red)
+barcolor(close > trend and close > fast ? color.new(color.teal, 0) : na, title = "Strong candles")
+bgcolor(timeframe.change("D") ? color.new(color.yellow, 88) : na, title = "New day")
+if barstate.islast
+    i0 = bar_index - lookback
+    entry = close[lookback]
+    stop = entry - atr * riskAtr
+    risk = entry - stop
+    t1 = entry + risk * rr1
+    t2 = entry + risk * rr2
+    right = bar_index + 15
+    // Reward and risk boxes with their words.
+    box.new(i0, t2, right, entry, border_color = color.new(color.green, 40), bgcolor = color.new(color.green, 85), text = "Reward " + str.tostring(rr2, "#.#") + "R", text_color = color.green, text_halign = text.align_right, text_valign = text.align_top, text_size = size.small)
+    box.new(i0, entry, right, stop, border_color = color.new(color.red, 40), bgcolor = color.new(color.red, 85), text = "Risk " + str.tostring(risk, format.mintick), text_color = color.red, text_halign = text.align_right, text_valign = text.align_bottom, text_size = size.small)
+    // Levels: solid entry, dashed targets, dotted stop.
+    line.new(i0, entry, right, entry, color = color.gray, width = 2)
+    l1 = line.new(i0, t1, right, t1, color = color.green, style = line.style_dashed)
+    l2 = line.new(i0, t2, right, t2, color = color.green, style = line.style_dashed)
+    line.new(i0, stop, right, stop, color = color.red, style = line.style_dotted, width = 2)
+    linefill.new(l1, l2, color.new(color.green, 80))
+    label.new(right, entry, "Entry " + str.tostring(entry, format.mintick), style = label.style_label_left, color = color.gray, textcolor = color.white, size = size.small)
+    label.new(right, t1, "TP1 " + str.tostring(t1, format.mintick) + " · " + str.tostring(rr1) + "R", style = label.style_label_left, color = color.green, textcolor = color.white, size = size.small)
+    label.new(right, t2, "TP2 " + str.tostring(t2, format.mintick) + " · " + str.tostring(rr2) + "R", style = label.style_label_left, color = color.green, textcolor = color.white, size = size.small)
+    label.new(right, stop, "SL " + str.tostring(stop, format.mintick), style = label.style_label_left, color = color.red, textcolor = color.white, size = size.small)
+    // How the trade went since: the path, and where it stands.
+    hit = high[0] >= t1 ? "TP1 hit" : low[0] <= stop ? "Stopped" : "Running"
+    line.new(i0, entry, bar_index, close, color = color.new(color.white, 40), style = line.style_arrow_right, width = 2)
+    label.new(bar_index, close, hit, style = label.style_label_upper_left, color = color.new(color.navy, 10), textcolor = color.white, size = size.small)
+    // Every label style, in a row under the price.
+    styles = array.from(label.style_circle, label.style_square, label.style_diamond, label.style_triangleup, label.style_triangledown, label.style_arrowup, label.style_arrowdown, label.style_cross, label.style_xcross, label.style_flag)
+    base = ta.lowest(low, 60) - atr * 2
+    for k = 0 to array.size(styles) - 1
+        label.new(bar_index - 50 + k * 5, base, str.tostring(k + 1), style = array.get(styles, k), color = color.from_gradient(k, 0, 9, color.aqua, color.orange), textcolor = color.white, size = size.small)
+    label.new(bar_index - 55, base, "Label styles →", style = label.style_label_right, color = color.new(color.black, 30), textcolor = color.white, size = size.small)
+    label.new(bar_index - 50, base - atr * 1.5, "text only", style = label.style_none, textcolor = color.yellow)
+    // Line styles and extensions.
+    top = ta.highest(high, 60) + atr * 2
+    line.new(bar_index - 60, top, bar_index - 40, top, color = color.aqua, style = line.style_arrow_both, width = 2)
+    line.new(bar_index - 35, top, bar_index - 30, top + atr, color = color.aqua, extend = extend.both)
+    box.new(bar_index - 25, top + atr * 0.5, bar_index - 20, top - atr * 0.5, border_color = color.purple, bgcolor = color.new(color.purple, 80), extend = extend.right, border_style = line.style_dashed, text = "box → extend", text_color = color.purple, text_halign = text.align_left)
+    // A closed, curved polyline around the last 20 bars.
+    pts = array.new<chart.point>()
+    pts.push(chart.point.from_index(bar_index - 20, ta.highest(high, 20)))
+    pts.push(chart.point.from_index(bar_index, ta.highest(high, 20)))
+    pts.push(chart.point.from_index(bar_index, ta.lowest(low, 20)))
+    pts.push(chart.point.from_index(bar_index - 20, ta.lowest(low, 20)))
+    polyline.new(pts, curved = false, closed = true, line_color = color.yellow, fill_color = color.new(color.yellow, 92), line_style = line.style_dashed)
+// A summary table in the corner.
+var t = table.new(position.bottom_right, 2, 5, bgcolor = color.new(color.black, 20), border_width = 1)
+if barstate.islast
+    table.cell(t, 0, 0, "Trade idea", text_color = color.white)
+    table.merge_cells(t, 0, 0, 1, 0)
+    table.cell(t, 0, 1, "Entry", text_color = color.gray)
+    table.cell(t, 1, 1, str.tostring(close[lookback], format.mintick), text_color = color.white)
+    table.cell(t, 0, 2, "Stop", text_color = color.gray)
+    table.cell(t, 1, 2, str.tostring(close[lookback] - atr * riskAtr, format.mintick), text_color = color.red)
+    table.cell(t, 0, 3, "Targets", text_color = color.gray)
+    table.cell(t, 1, 3, str.tostring(rr1) + "R / " + str.tostring(rr2) + "R", text_color = color.green)
+    table.cell(t, 0, 4, "Now", text_color = color.gray)
+    table.cell(t, 1, 4, str.tostring((close - close[lookback]) / (atr * riskAtr), "#.##") + "R", text_color = close > close[lookback] ? color.green : color.red)

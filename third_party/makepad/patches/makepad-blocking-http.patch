@@ -1,0 +1,490 @@
+diff --git a/platform/network/src/blocking_http.rs b/platform/network/src/blocking_http.rs
+index 379dd164..5f38ef77 100644
+--- a/platform/network/src/blocking_http.rs
++++ b/platform/network/src/blocking_http.rs
+@@ -146,6 +146,7 @@ pub fn header(&self, name: &str) -> Option<&str> {
+ /// through formatting.
+ pub struct Request {
+     method: Method,
++    allow_private_http: bool,
+     #[cfg(not(target_arch = "wasm32"))]
+     url: String,
+     headers: Vec<(String, String)>,
+@@ -218,6 +219,7 @@ fn new(method: Method, url: String) -> Request {
+         let _ = url;
+         Request {
+             method,
++            allow_private_http: false,
+             #[cfg(not(target_arch = "wasm32"))]
+             url,
+             headers: Vec::new(),
+@@ -228,6 +230,12 @@ fn new(method: Method, url: String) -> Request {
+         }
+     }
+ 
++    /// Opt into HTTP to literal private LAN IPs; public HTTP and DNS names remain blocked.
++    pub fn allow_private_http(mut self, allow: bool) -> Request {
++        self.allow_private_http = allow;
++        self
++    }
++
+     pub fn header(mut self, name: &str, value: &str) -> Result<Request, Error> {
+         validate_header_pair(name, value)?;
+         if is_reserved_header(name) {
+@@ -325,8 +333,9 @@ pub fn request_to_writer_no_redirect(
+         if req.cancel.is_cancelled() {
+             return Err(Error::Cancelled);
+         }
+-        let url = parse_url(&req.url)?;
+-        if !url.https && !cleartext_host_permitted(&url.host) {
++        let mut url = parse_url(&req.url)?;
++        url.private_http = req.allow_private_http && literal_private_host(&url.host);
++        if !url.https && !cleartext_host_permitted(&url.host) && !url.private_http {
+             return Err(Error::CleartextForbidden);
+         }
+         #[cfg(target_os = "windows")]
+@@ -345,6 +354,7 @@ pub fn request_to_writer_no_redirect(
+ #[cfg(any(not(target_arch = "wasm32"), test))]
+ struct ParsedUrl {
+     https: bool,
++    private_http: bool,
+     host: String,
+     port: u16,
+     target: String,
+@@ -386,7 +396,7 @@ fn parse_url(url: &str) -> Result<ParsedUrl, Error> {
+     if host.is_empty() {
+         return Err(Error::InvalidUrl);
+     }
+-    Ok(ParsedUrl { https, host, port, target })
++    Ok(ParsedUrl { https, private_http: false, host, port, target })
+ }
+ 
+ #[cfg(any(not(target_arch = "wasm32"), test))]
+@@ -466,6 +476,15 @@ fn cleartext_host_permitted(host: &str) -> bool {
+     }
+ }
+ 
++#[cfg(any(not(target_arch = "wasm32"), test))]
++fn literal_private_host(host: &str) -> bool {
++    match host.parse::<std::net::IpAddr>() {
++        Ok(std::net::IpAddr::V4(ip)) => ip.is_private(),
++        Ok(std::net::IpAddr::V6(ip)) => ip.is_unique_local(),
++        Err(_) => false,
++    }
++}
++
+ #[allow(dead_code)]
+ fn cleartext_addrs_are_loopback(addrs: &[std::net::SocketAddr]) -> bool {
+     !addrs.is_empty() && addrs.iter().all(|a| a.ip().is_loopback())
+@@ -655,6 +674,8 @@ fn parse_status_line(line: &str) -> Result<u16, Error> {
+ #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
+ enum Transport {
+     Plain(TcpStream),
++    #[cfg(target_os = "android")]
++    Android(crate::socket_stream::SocketStream),
+     #[cfg(target_os = "linux")]
+     Tls(LinuxTls),
+     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
+@@ -666,6 +687,8 @@ impl Read for Transport {
+     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+         match self {
+             Transport::Plain(s) => s.read(buf),
++            #[cfg(target_os = "android")]
++            Transport::Android(s) => s.read(buf),
+             #[cfg(any(
+                 target_os = "linux",
+                 target_os = "macos",
+@@ -682,6 +705,8 @@ impl Write for Transport {
+     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+         match self {
+             Transport::Plain(s) => s.write(buf),
++            #[cfg(target_os = "android")]
++            Transport::Android(s) => s.write(buf),
+             #[cfg(any(
+                 target_os = "linux",
+                 target_os = "macos",
+@@ -694,6 +719,8 @@ fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+     fn flush(&mut self) -> std::io::Result<()> {
+         match self {
+             Transport::Plain(s) => s.flush(),
++            #[cfg(target_os = "android")]
++            Transport::Android(s) => s.flush(),
+             #[cfg(any(
+                 target_os = "linux",
+                 target_os = "macos",
+@@ -710,6 +737,8 @@ impl Transport {
+     fn activity(&self) -> u64 {
+         match self {
+             Transport::Plain(_) => 0,
++            #[cfg(target_os = "android")]
++            Transport::Android(_) => 0,
+             #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios", target_os = "tvos"))]
+             Transport::Tls(s) => s.activity(),
+         }
+@@ -718,6 +747,8 @@ fn activity(&self) -> u64 {
+     fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+         match self {
+             Transport::Plain(s) => s.set_read_timeout(timeout),
++            #[cfg(target_os = "android")]
++            Transport::Android(s) => s.set_read_timeout(timeout),
+             #[cfg(any(
+                 target_os = "linux",
+                 target_os = "macos",
+@@ -730,6 +761,8 @@ fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+     fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+         match self {
+             Transport::Plain(s) => s.set_write_timeout(timeout),
++            #[cfg(target_os = "android")]
++            Transport::Android(s) => s.set_write_timeout(timeout),
+             #[cfg(any(
+                 target_os = "linux",
+                 target_os = "macos",
+@@ -743,15 +776,119 @@ fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+ 
+ #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
+ fn socket_fetch(req: &Request, url: &ParsedUrl, writer: &mut dyn Write) -> Result<Response, Error> {
++    // A kept connection the server has closed since fails before any answer: then the
++    // request goes once more on a new one. Nothing of it reached the writer.
++    if let Some(mut transport) = take_idle(url) {
++        if let Some(carry) = send_on_kept(&mut transport, req, url)? {
++            return finish_fetch(transport, req, url, writer, carry);
++        }
++    }
+     let deadline = Instant::now().checked_add(req.limits.connect_timeout).ok_or(Error::Timeout)?;
+     let mut transport = connect(url, &req.cancel, deadline)?;
+     write_request(&mut transport, req, url, req.limits.idle_timeout)?;
+-    read_response(&mut transport, req, req.limits.idle_timeout, writer)
++    finish_fetch(transport, req, url, writer, Vec::new())
++}
++
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++fn finish_fetch(
++    mut transport: Transport,
++    req: &Request,
++    url: &ParsedUrl,
++    writer: &mut dyn Write,
++    carry: Vec<u8>,
++) -> Result<Response, Error> {
++    let (response, reusable) =
++        read_response(&mut transport, req, req.limits.idle_timeout, writer, carry)?;
++    if reusable {
++        put_idle(url, transport);
++    }
++    Ok(response)
++}
++
++/// Writes the request on a kept connection and waits for the first bytes of the answer.
++/// `None`: the connection had closed, so the request may go again on a new one.
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++fn send_on_kept(
++    transport: &mut Transport,
++    req: &Request,
++    url: &ParsedUrl,
++) -> Result<Option<Vec<u8>>, Error> {
++    match write_request(transport, req, url, req.limits.idle_timeout) {
++        Ok(()) => {}
++        Err(Error::Io | Error::Reset) => return Ok(None),
++        Err(other) => return Err(other),
++    }
++    let mut first = [0u8; 2048];
++    match read_watch(transport, &mut first, &req.cancel, req.limits.idle_timeout) {
++        Ok(0) | Err(Error::Io | Error::Reset) => Ok(None),
++        Ok(n) => Ok(Some(first[..n].to_vec())),
++        Err(other) => Err(other),
++    }
++}
++
++/// Connections kept after a whole answer, so the next request to the same host skips the TCP
++/// and TLS handshakes (about 300 ms each over a tunnel).
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++struct Idle {
++    https: bool,
++    host: String,
++    port: u16,
++    transport: Transport,
++    since: Instant,
++}
++
++/// Kept no longer than this: servers and tunnels close idle connections after a while.
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++const KEEP_IDLE: Duration = Duration::from_secs(20);
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++const MOST_IDLE: usize = 8;
++
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++fn idle_pool() -> &'static Mutex<Vec<Idle>> {
++    static POOL: std::sync::OnceLock<Mutex<Vec<Idle>>> = std::sync::OnceLock::new();
++    POOL.get_or_init(|| Mutex::new(Vec::new()))
++}
++
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++fn take_idle(url: &ParsedUrl) -> Option<Transport> {
++    let mut pool = idle_pool().lock().ok()?;
++    pool.retain(|one| one.since.elapsed() < KEEP_IDLE);
++    let at = pool
++        .iter()
++        .rposition(|one| one.https == url.https && one.port == url.port && one.host == url.host)?;
++    Some(pool.swap_remove(at).transport)
++}
++
++#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
++fn put_idle(url: &ParsedUrl, transport: Transport) {
++    let Ok(mut pool) = idle_pool().lock() else {
++        return;
++    };
++    if pool.len() >= MOST_IDLE {
++        pool.remove(0);
++    }
++    pool.push(Idle {
++        https: url.https,
++        host: url.host.clone(),
++        port: url.port,
++        transport,
++        since: Instant::now(),
++    });
+ }
+ 
+ #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
+ fn connect(url: &ParsedUrl, cancel: &CancelToken, deadline: Instant) -> Result<Transport, Error> {
+     if url.https {
++        #[cfg(target_os = "android")]
++        {
++            if cancel.is_cancelled() { return Err(Error::Cancelled); }
++            let stream = crate::socket_stream::SocketStream::connect_timeout(
++                &url.host, &url.port.to_string(), true, false, remaining(deadline)?,
++            ).map_err(|_| Error::Connect)?;
++            if cancel.is_cancelled() { return Err(Error::Cancelled); }
++            remaining(deadline)?;
++            return Ok(Transport::Android(stream));
++        }
+         #[cfg(target_os = "linux")]
+         {
+             return linux_tls_connect(url, cancel, deadline);
+@@ -761,6 +898,7 @@ fn connect(url: &ParsedUrl, cancel: &CancelToken, deadline: Instant) -> Result<T
+             return apple_tls_connect(url, cancel, deadline);
+         }
+         #[cfg(not(any(
++            target_os = "android",
+             target_os = "linux",
+             target_os = "macos",
+             target_os = "ios",
+@@ -886,6 +1024,7 @@ fn tcp_connect_plain(
+     let host = url.host.clone();
+     let port = url.port;
+     let https = url.https;
++    let private_http = url.private_http;
+     let worker_deadline = deadline;
+     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+     let worker_slot = slot.clone();
+@@ -899,7 +1038,8 @@ fn tcp_connect_plain(
+                 if addrs.is_empty() {
+                     return Err(Error::Connect);
+                 }
+-                if !https && !cleartext_addrs_are_loopback(&addrs) {
++                if !https && !cleartext_addrs_are_loopback(&addrs)
++                    && !(private_http && addrs.iter().all(|a| literal_private_host(&a.ip().to_string()))) {
+                     return Err(Error::CleartextForbidden);
+                 }
+                 try_connect_addrs(addrs, worker_deadline)
+@@ -1519,7 +1659,7 @@ fn write_request(
+     head.push_str(&host_header(url));
+     head.push_str("\r\nUser-Agent: ");
+     head.push_str(USER_AGENT);
+-    head.push_str("\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
++    head.push_str("\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n");
+     if !header_names_contain(&req.headers, "accept") {
+         head.push_str("Accept: */*\r\n");
+     }
+@@ -1545,8 +1685,8 @@ fn read_response(
+     req: &Request,
+     idle_timeout: Duration,
+     writer: &mut dyn Write,
+-) -> Result<Response, Error> {
+-    let mut carry = Vec::new();
++    mut carry: Vec<u8>,
++) -> Result<(Response, bool), Error> {
+     let mut informational = 0u8;
+     loop {
+         let (status, header_block, prefix) = read_head(transport, req, idle_timeout, carry)?;
+@@ -1566,6 +1706,8 @@ fn read_response(
+         let raw_headers = parse_header_block(&header_block, &req.limits)?;
+         let validated = validate_response_headers(raw_headers, &req.limits)?;
+         let no_body = req.method.is_head() || status == 204 || status == 304;
++        // The connection may carry another request only when this answer's end was marked.
++        let mut framed = true;
+         if no_body {
+             if !prefix.is_empty() {
+                 return Err(Error::InvalidResponse);
+@@ -1576,8 +1718,13 @@ fn read_response(
+             read_sized(transport, prefix, len, req, idle_timeout, writer)?;
+         } else {
+             read_until_close(transport, prefix, req, idle_timeout, writer)?;
++            framed = false;
+         }
+-        return Ok(Response { status, headers: validated.headers, body: Vec::new() });
++        let closing = validated.headers.iter().any(|(name, value)| {
++            name.eq_ignore_ascii_case("connection") && value.to_ascii_lowercase().contains("close")
++        });
++        let reusable = framed && !closing && status != 101;
++        return Ok((Response { status, headers: validated.headers, body: Vec::new() }, reusable));
+     }
+ }
+ 
+@@ -1754,7 +1901,6 @@ fn read_chunked(
+             if src.pos < src.prefix.len() {
+                 return Err(Error::InvalidResponse);
+             }
+-            expect_eof(src.transport, &req.cancel, idle_timeout)?;
+             return Ok(received as u64);
+         }
+         if size > req.limits.max_body_bytes as u64 {
+@@ -1874,21 +2020,6 @@ fn remaining(deadline: Instant) -> Result<Duration, Error> {
+     deadline.checked_duration_since(Instant::now()).ok_or(Error::Timeout)
+ }
+ 
+-#[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
+-fn expect_eof(
+-    transport: &mut Transport,
+-    cancel: &CancelToken,
+-    idle_timeout: Duration,
+-) -> Result<(), Error> {
+-    let mut tmp = [0u8; 32];
+-    match read_watch(transport, &mut tmp, cancel, idle_timeout) {
+-        Ok(0) => Ok(()),
+-        Ok(_) => Err(Error::InvalidResponse),
+-        Err(Error::Reset) => Err(Error::Reset),
+-        Err(e) => Err(e),
+-    }
+-}
+-
+ #[cfg(all(not(target_os = "windows"), not(target_arch = "wasm32")))]
+ fn read_watch(
+     transport: &mut Transport,
+@@ -1998,6 +2129,10 @@ fn write_flush_watch(
+ const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+ #[cfg(all(target_os = "windows", not(target_arch = "wasm32")))]
+ const WINHTTP_OPTION_DISABLE_FEATURE: u32 = 63;
++/// Happy Eyeballs (Windows 10 1903+): without it a host with unreachable IPv6 addresses
++/// costs about 21 s per address before IPv4 is tried.
++#[cfg(all(target_os = "windows", not(target_arch = "wasm32")))]
++const WINHTTP_OPTION_IPV6_FAST_FALLBACK: u32 = 140;
+ #[cfg(all(target_os = "windows", not(target_arch = "wasm32")))]
+ const WINHTTP_DISABLE_REDIRECTS: u32 = 0x0000_0002;
+ #[cfg(all(target_os = "windows", not(target_arch = "wasm32")))]
+@@ -2072,6 +2207,7 @@ fn WinHttpQueryHeaders(
+         buffer_len: *mut u32,
+         index: *mut u32,
+     ) -> i32;
++    fn WinHttpQueryDataAvailable(request: *mut std::ffi::c_void, bytes_available: *mut u32) -> i32;
+     fn WinHttpReadData(
+         request: *mut std::ffi::c_void,
+         buffer: *mut std::ffi::c_void,
+@@ -2209,30 +2345,14 @@ fn winhttp_fetch(req: &Request, url: &ParsedUrl, writer: &mut dyn std::io::Write
+     if req.cancel.is_cancelled() { return Err(Error::Cancelled); }
+     // Windows cleartext: only literal loopback IPs. No sync DNS before the
+     // watchdog covers the hop — `localhost` must be spelled as 127.0.0.1/::1.
+-    if !url.https && !is_literal_loopback_host(&url.host) {
++    if !url.https && !is_literal_loopback_host(&url.host) && !url.private_http {
+         return Err(Error::CleartextForbidden);
+     }
+-    let user_agent = wide_null(USER_AGENT);
+-    let session = unsafe {
+-        WinHttpOpen(
+-            user_agent.as_ptr(),
+-            WINHTTP_ACCESS_TYPE_NO_PROXY,
+-            std::ptr::null(),
+-            std::ptr::null(),
+-            0,
+-        )
+-    };
+-    if session.is_null() {
+-        return Err(Error::Connect);
+-    }
+-    let session = OnceHandle::new(session);
+     let connect_ms = timeout_ms(req.limits.connect_timeout)?;
+     let idle_ms = timeout_ms(req.limits.idle_timeout)?;
+-    if unsafe { WinHttpSetTimeouts(session.load(), connect_ms, connect_ms, idle_ms, idle_ms) } == 0 {
+-        return Err(Error::Connect);
+-    }
++    let session = winhttp_session()?;
+     let host = wide_null(&url.host);
+-    let connect = unsafe { WinHttpConnect(session.load(), host.as_ptr(), url.port, 0) };
++    let connect = unsafe { WinHttpConnect(session, host.as_ptr(), url.port, 0) };
+     if connect.is_null() {
+         return Err(Error::Connect);
+     }
+@@ -2255,6 +2375,9 @@ fn winhttp_fetch(req: &Request, url: &ParsedUrl, writer: &mut dyn std::io::Write
+         return Err(Error::Connect);
+     }
+     let request = SharedRequest::new(request);
++    if unsafe { WinHttpSetTimeouts(request.load(), connect_ms, connect_ms, idle_ms, idle_ms) } == 0 {
++        return Err(Error::Connect);
++    }
+     let mut disabled = WINHTTP_DISABLE_REDIRECTS;
+     if unsafe {
+         WinHttpSetOption(
+@@ -2348,10 +2471,45 @@ fn winhttp_fetch(req: &Request, url: &ParsedUrl, writer: &mut dyn std::io::Write
+     drop(watchdog);
+     drop(request);
+     drop(connect);
+-    drop(session);
+     Ok(Response { status, headers, body: Vec::new() })
+ }
+ 
++/// One WinHTTP session for the whole process. It keeps finished connections open, so a
++/// request to a host asked before skips the TCP and TLS handshakes: about 300 ms each over
++/// a tunnel. Requests set their own timeouts; a cancel closes only its request handle.
++#[cfg(all(target_os = "windows", not(target_arch = "wasm32")))]
++fn winhttp_session() -> Result<*mut std::ffi::c_void, Error> {
++    static SESSION: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
++    let mut held = SESSION.lock().map_err(|_| Error::Io)?;
++    if *held == 0 {
++        let user_agent = wide_null(USER_AGENT);
++        let session = unsafe {
++            WinHttpOpen(
++                user_agent.as_ptr(),
++                WINHTTP_ACCESS_TYPE_NO_PROXY,
++                std::ptr::null(),
++                std::ptr::null(),
++                0,
++            )
++        };
++        if session.is_null() {
++            return Err(Error::Connect);
++        }
++        // Older Windows refuses the option; the connect then works as before.
++        let mut fast_fallback: u32 = 1;
++        unsafe {
++            WinHttpSetOption(
++                session,
++                WINHTTP_OPTION_IPV6_FAST_FALLBACK,
++                (&mut fast_fallback as *mut u32).cast::<std::ffi::c_void>(),
++                std::mem::size_of::<u32>() as u32,
++            );
++        }
++        *held = session as usize;
++    }
++    Ok(*held as *mut std::ffi::c_void)
++}
++
+ #[cfg(all(target_os = "windows", not(target_arch = "wasm32")))]
+ fn winhttp_validate_trailers(
+     request: &SharedRequest,
+@@ -2538,7 +2696,17 @@ fn winhttp_read_body(
+     loop {
+         if cancel.is_cancelled() { return Err(Error::Cancelled); }
+         let mut read = 0u32;
++        // WinHttpReadData waits until the whole buffer is filled, so a streamed answer would
++        // arrive in 8 KiB steps. Wait for the first bytes and read only those.
++        let mut available = 0u32;
++        let ok = request.invoke(cancel, |p| unsafe {
++            WinHttpQueryDataAvailable(p, &mut available)
++        })?;
++        if ok == 0 {
++            return Err(request.classify(cancel));
++        }
+         let read_len = capped_read_len(max_body, received, buf.len());
++        let read_len = if available == 0 { read_len } else { read_len.min(available as usize) };
+         let ok = request.invoke(cancel, |p| unsafe {
+             WinHttpReadData(
+                 p,

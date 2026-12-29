@@ -1,0 +1,15 @@
+ZoneTrading
+Copyright (C) 2026 ZoneTrading contributors
+
+The source code of ZoneTrading is licensed under the GNU Affero General Public License,
+version 3 only (see LICENSE).
+
+Trademarks and characters
+
+The name "ZoneTrading", the ZoneTrading logo (assets/brand/logo-*, zonetrading-icon*, icon-*,
+zonetrading.ico) and the Zoni character (assets/brand/zoni*, and Zoni as drawn by the app)
+are not licensed under the AGPL. You may use them to refer to this project. You may not use
+them as the name, logo or mascot of a fork, a product or a hosted service without written
+permission. A fork must use its own name and artwork.
+
+Third-party software is listed in THIRD_PARTY_NOTICES.md.

@@ -1,0 +1,31 @@
+//@version=6
+indicator("Stress 9 · Strings, maps & matrices", overlay = true, max_labels_count = 50)
+// Session stats in a map keyed by the hour, strings built and parsed every bar.
+var counts = map.new<string, int>()
+var ranges = map.new<string, float>()
+hourKey = str.format("{0,number,00}h", hour)
+counts.put(hourKey, nz(counts.get(hourKey)) + 1)
+ranges.put(hourKey, nz(ranges.get(hourKey)) + (high - low))
+textNow = str.format("{0} {1} O={2,number,#.##} C={3,number,#.##}", syminfo.ticker, str.format_time(time, "HH:mm"), open, close)
+parts = str.split(textNow, " ")
+back = str.tonumber(str.replace(str.substring(array.get(parts, 3), 2), ",", ""))
+same = math.abs(back - close) < 0.01
+upper = str.upper(syminfo.ticker)
+pos = str.pos(textNow, "C=")
+// A 3x3 matrix of rolling returns, its transpose and determinant.
+var m = matrix.new<float>(3, 3, 0)
+ret = (close - close[1]) / close[1] * 100
+matrix.set(m, bar_index % 3, (bar_index / 3) % 3, nz(ret))
+mt = matrix.transpose(m)
+det = matrix.det(m)
+avgAll = matrix.avg(m)
+if barstate.islast
+    keys = counts.keys()
+    array.sort(keys)
+    lines = array.new<string>()
+    for key in keys
+        n = counts.get(key)
+        array.push(lines, key + " · " + str.tostring(n) + " bars · avg range " + str.tostring(ranges.get(key) / n, "#.##"))
+    label.new(bar_index, high, array.join(array.slice(lines, 0, math.min(8, array.size(lines))), "\n"), style = label.style_label_lower_left, color = color.new(color.navy, 10), textcolor = color.white, size = size.small)
+    label.new(bar_index, low, "parse ok: " + str.tostring(same) + " · " + upper + " · C= at " + str.tostring(pos) + "\ndet " + str.tostring(det, "#.####") + " · avg " + str.tostring(avgAll, "#.####") + " · t[0,1]=" + str.tostring(matrix.get(mt, 0, 1), "#.###"), style = label.style_label_upper_left, color = color.new(color.teal, 10), textcolor = color.white, size = size.small)
+plot(ta.sma(close, 50), "SMA 50", color.new(color.orange, 20))

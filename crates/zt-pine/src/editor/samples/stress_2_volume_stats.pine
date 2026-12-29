@@ -1,0 +1,38 @@
+//@version=6
+indicator("Stress 2 · Volume & statistics", overlay = false)
+n = input.integer(50, "Window")
+src = input.source(close, "Source")
+ad = ta.accdist
+obv = ta.obv
+pvt = ta.pvt
+nvi = ta.nvi
+pvi = ta.pvi
+wad = ta.wad
+wvad = ta.wvad
+iii = ta.iii
+pr = ta.percentrank(src, n)
+med = ta.percentile_linear_interpolation(src, n, 50)
+p90 = ta.percentile_nearest_rank(src, n, 90)
+mode = ta.mode(math.round(src), n)
+rng = ta.range(src, n)
+var window = array.new<float>()
+array.push(window, src)
+if array.size(window) > n
+    array.shift(window)
+z = array.size(window) > 2 ? array.get(array.standardize(window), array.size(window) - 1) : na
+cov = array.size(window) > 2 ? array.covariance(window, window) : na
+p25 = array.percentile_nearest_rank(window, 25)
+rankLast = array.percentrank(window, array.size(window) - 1)
+m = matrix.new<float>(2, 2, 0)
+matrix.set(m, 0, 0, nz(ta.stdev(src, n)))
+matrix.set(m, 1, 1, nz(ta.variance(src, n)))
+inv = matrix.mult(m, 2)
+plot(pr, "Percent rank", color.blue)
+plot(z * 10 + 50, "Z ×10", color.orange)
+plot(rankLast, "Array rank", color.gray)
+plot(matrix.trace(inv) / math.max(1, matrix.trace(m)) * 10, "Matrix check (=20)", color.purple)
+plot((med - p25) / math.max(rng, 1e-9) * 100, "Med vs P25", color.teal)
+plot(mode - math.round(src) + 50, "Mode", color.yellow)
+hline(50, "Mid")
+if barstate.islast
+    label.new(bar_index, 50, "AD " + str.tostring(ad, format.volume) + " OBV " + str.tostring(obv, format.volume) + "\nPVT " + str.tostring(pvt, "#.#") + " NVI " + str.tostring(nvi, "#.#") + " PVI " + str.tostring(pvi, "#.#") + "\nWAD " + str.tostring(wad, "#.##") + " WVAD " + str.tostring(wvad, format.volume) + " III " + str.tostring(iii, "#.###") + "\ncov " + str.tostring(cov, "#.##") + " p90 " + str.tostring(p90, "#.##") + "\nmatch: " + str.match(syminfo.tickerid, "[A-Z]{3,}") + " · " + syminfo.type + " · " + syminfo.currency)

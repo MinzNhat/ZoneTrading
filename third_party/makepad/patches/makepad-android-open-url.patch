@@ -1,0 +1,52 @@
+diff --git a/platform/hal/src/backend/android/jni.rs b/platform/hal/src/backend/android/jni.rs
+--- a/platform/hal/src/backend/android/jni.rs
++++ b/platform/hal/src/backend/android/jni.rs
+@@ -219,6 +219,16 @@ pub(super) fn set_full_screen(fullscreen: bool) -> bool {
+ pub(super) fn set_app_background(argb: u32) -> bool {
+     with_activity(|env, activity| unsafe { void(env, activity, c"setAppBackgroundColor", c"(I)V", &[jvalue { i: argb as jint }]) }).unwrap_or(false)
+ }
++/// Hands `url` to whatever the system opens it with (the Activity's `openUrl`).
++pub fn open_url(url: &str) -> bool {
++    with_activity(|env, activity| unsafe {
++        let text = java_string(env, url);
++        if text.is_null() { return false; }
++        let ok = void(env, activity, c"openUrl", c"(Ljava/lang/String;)V", &[jvalue { l: text }]);
++        ((**env).DeleteLocalRef.unwrap())(env, text);
++        ok
++    }).unwrap_or(false)
++}
+ pub(super) fn show_shader_compile_screen() -> bool {
+     with_activity(|env, activity| unsafe { void(env, activity, c"showShaderCompileScreen", c"()V", &[]) }).unwrap_or(false)
+ }
+diff --git a/platform/hal/src/lib.rs b/platform/hal/src/lib.rs
+--- a/platform/hal/src/lib.rs
++++ b/platform/hal/src/lib.rs
+@@ -1822,6 +1822,13 @@ pub fn open_url(url: &str) -> bool {
+     backend::windows::win32::open_url(url)
+ }
+ 
++/// Opens an external URL through the Activity (an ACTION_VIEW intent).
++#[cfg(target_os = "android")]
++#[relax_api]
++pub fn open_url(url: &str) -> bool {
++    backend::android::jni::open_url(url)
++}
++
+ /// Opens an external URL on the process main thread. The OS handles the URL scheme.
+ #[cfg(target_os = "macos")]
+ #[relax_api]
+diff --git a/platform/src/os/hal/mod.rs b/platform/src/os/hal/mod.rs
+--- a/platform/src/os/hal/mod.rs
++++ b/platform/src/os/hal/mod.rs
+@@ -640,9 +640,9 @@ fn browser_history_go(&mut self, delta: i32) {
+ 
+ impl Cx {
+     pub(crate) fn hal_open_url(&mut self, url: &str) {
+-        #[cfg(any(target_vendor = "apple", target_os = "windows"))]
++        #[cfg(any(target_vendor = "apple", target_os = "windows", target_os = "android"))]
+         if !makepad_hal::open_url(url) { crate::error!("open_url: the system did not open {url}"); }
+-        #[cfg(not(any(target_vendor = "apple", target_os = "windows")))]
++        #[cfg(not(any(target_vendor = "apple", target_os = "windows", target_os = "android")))]
+         crate::warning!("open_url is unavailable on this HAL backend: {url}");
+     }
+ 

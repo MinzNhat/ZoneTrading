@@ -1,0 +1,16 @@
+[package]
+name = "zt-ui"
+description = "The design system: tokens and Makepad widgets shared by every screen."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+makepad-widgets.workspace = true
+
+[lints]
+workspace = true

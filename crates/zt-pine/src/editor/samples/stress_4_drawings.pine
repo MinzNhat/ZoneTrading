@@ -1,0 +1,34 @@
+//@version=6
+indicator("Stress 4 · Drawings, points & loops", overlay = true, max_lines_count = 200, max_boxes_count = 100, max_labels_count = 200)
+lookback = input.int(60, "Lookback")
+var lines = array.new<line>()
+var big = array.new<float>()
+// A heavy loop on the last bars: a 400-number array, sorted and searched.
+var found = -1
+if bar_index > last_bar_index - 50
+    array.clear(big)
+    for i = 0 to 399
+        array.push(big, math.random(0, 100, i))
+    array.sort(big)
+    found := array.binary_search_leftmost(big, 50)
+plot(na)
+if barstate.islast
+    hi = ta.highest(high, lookback)
+    lo = ta.lowest(low, lookback)
+    a = chart.point.from_index(bar_index - lookback, lo)
+    b = chart.point.from_index(bar_index, hi)
+    line.new(a, b, color = color.orange, width = 2)
+    bx = box.new(a, b, bgcolor = color.new(color.blue, 90), border_color = color.blue)
+    box.set_top_left_point(bx, chart.point.from_index(bar_index - lookback / 2, hi))
+    tl = line.new(chart.point.from_time(time[20], close[20]), chart.point.from_time(time, close), xloc = xloc.bar_time, color = color.purple)
+    line.set_second_point(tl, chart.point.from_time(time[5], close[5]))
+    lb = label.new(chart.point.from_index(bar_index, hi), "hi " + str.tostring(hi), style = label.style_label_down)
+    label.set_point(lb, chart.point.from_index(bar_index - 3, hi))
+    pts = array.new<chart.point>()
+    for i = 0 to 9
+        pts.push(chart.point.from_index(bar_index - i * 6, i % 2 == 0 ? high[i * 6] : low[i * 6]))
+    polyline.new(pts, line_color = color.yellow)
+    for i = 0 to 30
+        y = lo + (hi - lo) * math.random(0, 1, i)
+        array.push(lines, line.new(bar_index - 40 + i, y, bar_index - 39 + i, y, color = color.new(color.gray, 50)))
+    label.new(bar_index, lo, "search@50 = " + str.tostring(found) + " · median " + str.tostring(array.median(big), "#.#") + " · lines " + str.tostring(array.size(lines)) + " · " + str.format_time(timenow, "yyyy-MM-dd HH:mm", "Asia/Ho_Chi_Minh"), style = label.style_label_up)

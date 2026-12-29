@@ -1,0 +1,25 @@
+//@version=6
+strategy("Stress 3 · ALMA/SAR strategy", overlay = true, initial_capital = 10000)
+fast = ta.alma(close, 9, 0.85, 6)
+slow = ta.ema(close, 34)
+sar = ta.sar(0.02, 0.02, 0.2)
+risk = input.float(1.5, "Stop (ATR)")
+atr = ta.atr(14)
+if ta.crossover(fast, slow) and close > sar
+    strategy.entry("Long", strategy.long, 1)
+    strategy.exit("XL", "Long", stop = close - risk * atr, limit = close + 2 * risk * atr)
+if ta.crossunder(fast, slow) and close < sar
+    strategy.entry("Short", strategy.short, 1)
+    strategy.exit("XS", "Short", stop = close + risk * atr, limit = close - 2 * risk * atr)
+plot(fast, "ALMA", color.orange)
+plot(slow, "EMA", color.blue)
+plot(sar, "SAR", color.gray, style = plot.style_circles)
+var r = table.new(position.bottom_right, 2, 12, bgcolor = color.new(color.black, 15))
+if barstate.islast
+    table.cell(r, 0, 0, "Report · " + strategy.account_currency, text_color = color.white)
+    table.merge_cells(r, 0, 0, 1, 0)
+    keys = array.from("Net %", "Gross +", "Gross −", "Max DD", "Max run-up", "Avg trade", "Avg win", "Avg loss", "Trades", "Win/Loss/Even", "Max held")
+    vals = array.from(str.tostring(strategy.netprofit_percent, "#.##") + "%", str.tostring(strategy.grossprofit, "#.##"), str.tostring(strategy.grossloss, "#.##"), str.tostring(strategy.max_drawdown, "#.##") + " (" + str.tostring(strategy.max_drawdown_percent, "#.##") + "%)", str.tostring(strategy.max_runup, "#.##"), str.tostring(strategy.avg_trade, "#.##"), str.tostring(strategy.avg_winning_trade, "#.##"), str.tostring(strategy.avg_losing_trade, "#.##"), str.tostring(strategy.closedtrades), str.tostring(strategy.wintrades) + "/" + str.tostring(strategy.losstrades) + "/" + str.tostring(strategy.eventrades), str.tostring(strategy.max_contracts_held_all))
+    for i = 0 to array.size(keys) - 1
+        table.cell(r, 0, i + 1, array.get(keys, i), text_color = color.gray)
+        table.cell(r, 1, i + 1, array.get(vals, i), text_color = color.white)

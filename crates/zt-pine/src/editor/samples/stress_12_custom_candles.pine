@@ -1,0 +1,11 @@
+//@version=6
+indicator("Stress 12 · Columns, areas & own candles", overlay = false)
+// Heikin Ashi candles the script draws itself, with a histogram and an area under them.
+haClose = (open + high + low + close) / 4
+var float haOpen = na
+haOpen := na(haOpen[1]) ? (open + close) / 2 : (haOpen[1] + haClose[1]) / 2
+haHigh = math.max(high, math.max(haOpen, haClose))
+haLow = math.min(low, math.min(haOpen, haClose))
+plotcandle(haOpen, haHigh, haLow, haClose, "Heikin Ashi", haClose >= haOpen ? color.teal : color.red, wickcolor = color.gray, bordercolor = color.white)
+mid = ta.sma(close, 30)
+plot(mid, "SMA 30 (area)", color.new(color.blue, 40), style = plot.style_area, histbase = ta.lowest(low, 300))

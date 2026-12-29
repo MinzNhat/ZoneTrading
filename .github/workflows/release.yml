@@ -1,0 +1,164 @@
+name: Release
+
+# Run by hand until a full CI build has been checked against a local one: a CI build has no
+# cloudflared (the Share tab needs it) and no signed APK, so it must not replace the release
+# files built on the project's machine.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build, for example v1.0.0"
+        required: true
+      allow_unsigned:
+        description: "Allow unsigned prerelease test build (never use for production releases)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify release tag matches checked-out commit
+        shell: pwsh
+        run: |
+          $head = (git rev-parse HEAD).Trim()
+          $tagCommit = (git rev-list -n 1 "${{ inputs.tag }}").Trim()
+          if (-not $tagCommit -or $head -ne $tagCommit) {
+            Write-Error "Tag ${{ inputs.tag }} ($tagCommit) does not match HEAD ($head). Refusing to build."
+            exit 1
+          }
+          Write-Host "Verified ${{ inputs.tag }} -> $head"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Cache Makepad SDK
+        uses: actions/cache@v6
+        with:
+          path: third_party/makepad/sdk
+          key: makepad-${{ hashFiles('third_party/makepad/sdk.json', 'third_party/makepad/patches/*') }}
+
+      - name: Fetch and patch Makepad SDK
+        shell: pwsh
+        run: |
+          python scripts/setup_sdk.py
+          python scripts/setup_sdk.py --check
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-makepad and wasm32 target
+        shell: pwsh
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install --path third_party/makepad/sdk/tools/cargo_makepad --locked
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Install Python server, connector, and packaging dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e services/core -e services/connector pyinstaller pefile pillow pystray
+
+      - name: Build Windows Admin Setup (APK built and signed offline)
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.tag }}".TrimStart("v")
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          }
+          python packaging/build_release.py --skip apk --version $version --iscc $iscc --out target/release-pack
+
+      - name: Sign and Verify Windows Installer (fail-closed for production releases)
+        shell: pwsh
+        env:
+          SIGN_PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_B64 }}
+          SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+          SIGN_TIMESTAMP_URL: http://timestamp.digicert.com
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+        run: |
+          $exe = Get-Item target/release-pack/ZoneTradingAdmin-Setup-*.exe | Select-Object -First 1
+          if (-not $exe) {
+            Write-Error "Installer artifact not found in target/release-pack."
+            exit 1
+          }
+          if ($env:SIGN_PFX_B64 -and $env:SIGN_PASSWORD) {
+            $pfx = Join-Path $env:RUNNER_TEMP "publisher.pfx"
+            try {
+              [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_B64))
+              $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Select-Object -Last 1 -ExpandProperty FullName
+              if (-not $signtool) {
+                Write-Error "signtool.exe not found on runner."
+                exit 1
+              }
+              & $signtool sign /f $pfx /p $env:SIGN_PASSWORD /fd SHA256 /tr $env:SIGN_TIMESTAMP_URL /td SHA256 $exe.FullName
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & $signtool verify /pa /v $exe.FullName
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally {
+              if (Test-Path $pfx) { Remove-Item -Force $pfx }
+            }
+          } elseif ($env:ALLOW_UNSIGNED -eq "true") {
+            Write-Warning "allow_unsigned=true: producing unsigned prerelease artifact (not publisher-authenticated)."
+          } else {
+            Write-Error "Production release requires WINDOWS_SIGN_PFX_B64 and WINDOWS_SIGN_PASSWORD secrets. Failing closed."
+            exit 1
+          }
+
+      - name: Generate SHA-256 Checksums and Source Commit Metadata
+        shell: pwsh
+        run: |
+          $exe = Get-Item target/release-pack/ZoneTradingAdmin-Setup-*.exe | Select-Object -First 1
+          $hash = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLowerInvariant()
+          $commit = (git rev-parse HEAD).Trim()
+          Set-Content -Path target/release-pack/SHA256SUMS.txt -Value "$hash  $($exe.Name)`n# source_commit=$commit`n# tag=${{ inputs.tag }}" -Encoding ASCII
+          Get-Content target/release-pack/SHA256SUMS.txt
+
+      - name: Attest Build Provenance (SLSA / Sigstore)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            target/release-pack/ZoneTradingAdmin-Setup-*.exe
+            target/release-pack/SHA256SUMS.txt
+
+      - name: Upload Admin Setup and Checksums to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/release-pack/ZoneTradingAdmin-Setup-*.exe
+            target/release-pack/SHA256SUMS.txt
+          tag_name: ${{ inputs.tag }}
+          prerelease: ${{ inputs.allow_unsigned }}
+          generate_release_notes: true
+          body: |
+            ## Quick Start (No coding required)
+
+            1. **Download** `ZoneTradingAdmin-Setup-*.exe` below and run the installer on Windows 10/11.
+            2. **Launch ZoneTrading Admin**, follow the short setup wizard to create your owner account, and connect your local MT5 (or start charting Binance / VN Stocks immediately).
+            3. **Open the Web app** right from Admin, or use the **Share** and **Apps** tabs to access your charts from your phone (Web or Android APK).
+
+            > **Platform support:** Windows 10/11 and Web are officially supported. Android APK is built and served directly from your Windows Admin host. Linux and macOS users can compile the chart client and Core server from source.
+
+            ---
+
+            ## Hướng dẫn nhanh (Tiếng Việt)
+
+            1. **Tải file** `ZoneTradingAdmin-Setup-*.exe` bên dưới và chạy cài đặt trên Windows 10/11.
+            2. **Mở ZoneTrading Admin**, tạo tài khoản chủ máy chủ và gắn MT5 của bạn (hoặc xem trực tiếp Binance / Chứng khoán VN mà không cần MT5).
+            3. Bấm **Mở bản Web** để dùng ngay, hoặc vào tab **Chia sẻ** / **App cho người dùng** để mở trên điện thoại (Web hoặc APK Android).
+
+            > **Hỗ trợ nền tảng:** Hỗ trợ chính thức Windows 10/11 và Web. Bản Android APK cần máy Windows chạy ZoneTrading Admin để tạo và kết nối. Linux và macOS có thể tự build từ mã nguồn.

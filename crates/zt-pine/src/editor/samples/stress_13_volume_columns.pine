@@ -1,0 +1,9 @@
+//@version=6
+indicator("Stress 13 · Volume columns & histogram", overlay = false, format = format.volume)
+avg = ta.sma(volume, 20)
+plot(volume, "Volume", close >= open ? color.new(color.teal, 30) : color.new(color.red, 30), style = plot.style_columns)
+plot(avg, "Average", color.orange, 2)
+delta = volume - avg
+plot(delta, "Above average", delta > 0 ? color.new(color.lime, 20) : color.new(color.gray, 60), style = plot.style_histogram, linewidth = 3)
+hline(0, "Zero", color.gray)
+plotbar(open, high, low, close, "OHLC bars", close >= open ? color.teal : color.red)

@@ -1,0 +1,29 @@
+diff --git a/platform/network/src/backend/windows/web_socket.rs b/platform/network/src/backend/windows/web_socket.rs
+--- a/platform/network/src/backend/windows/web_socket.rs
++++ b/platform/network/src/backend/windows/web_socket.rs
+@@ -10,6 +10,8 @@
+ const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+ const WINHTTP_OPTION_SECURITY_FLAGS: u32 = 31;
+ const WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET: u32 = 114;
++/// Happy Eyeballs: without it unreachable IPv6 addresses cost about 21 s each.
++const WINHTTP_OPTION_IPV6_FAST_FALLBACK: u32 = 140;
+ 
+ const SECURITY_FLAG_IGNORE_UNKNOWN_CA: u32 = 0x0000_0100;
+ const SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE: u32 = 0x0000_0200;
+@@ -274,6 +276,16 @@ fn open_winhttp_websocket(request: &HttpRequest) -> Result<Arc<WinHttpWebSocket>
+         ));
+     }
+ 
++    // Older Windows refuses the option; the connect then works as before.
++    let mut fast_fallback: u32 = 1;
++    unsafe {
++        let _ = WinHttpSetOption(
++            session,
++            WINHTTP_OPTION_IPV6_FAST_FALLBACK,
++            (&mut fast_fallback as *mut u32).cast(),
++            std::mem::size_of::<u32>() as u32,
++        );
++    }
+     let connect = unsafe { WinHttpConnect(session, host.as_ptr(), port, 0) };
+     if connect.is_null() {
+         unsafe {

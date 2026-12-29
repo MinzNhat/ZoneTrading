@@ -1,0 +1,471 @@
+diff --git a/tools/cargo_makepad/src/android/compile.rs b/tools/cargo_makepad/src/android/compile.rs
+index f36dfe6b..b587ef2f 100644
+--- a/tools/cargo_makepad/src/android/compile.rs
++++ b/tools/cargo_makepad/src/android/compile.rs
+@@ -1347,6 +1347,9 @@ fn compile_java(
+         // makepad-network's P-256 and TLS server (fleet identity) over Java security, for every app
+         makepad_java_classes_dir.join("FleetTls.java"),
+         makepad_java_classes_dir.join("MakepadFileProvider.java"),
++        // Opens the app again after it updated itself, for apps whose manifest declares it.
++        makepad_java_classes_dir.join("MakepadUpdatedReceiver.java"),
++        makepad_java_classes_dir.join("MakepadAlerts.java"),
+         build_paths.java_file.clone(),
+         build_paths.xr_file.clone(),
+     ];
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
+index e693e7fb..032de72e 100644
+--- a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
+@@ -2089,10 +2089,21 @@ public class MakepadActivity
+     @Override
+     protected void onResume() {
+         super.onResume();
++        // Open again: the "updated, touch to open" notice of MakepadUpdatedReceiver is done.
++        try {
++            android.app.NotificationManager notices =
++                    (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
++            if (notices != null) {
++                notices.cancel(7301);
++            }
++        } catch (Exception e) {
++            Log.e("Makepad", "update notice: " + e);
++        }
+         restoreSurfaceViewForWarmResumeIfNeeded();
+         updateTaskDescription();
+         MakepadNative.activityOnResume();
+         reportPhysicalKeyboardIfChanged();
++        MakepadAlerts.writeState(this);
+ 
+         //% MAIN_ACTIVITY_ON_RESUME
+     }
+@@ -3354,9 +3365,16 @@ public class MakepadActivity
+ 
+     // `cx.open_url`: hand the URL to whatever the system opens it with.
+     public void openUrl(final String url) {
++        if (url.startsWith(INSTALL_PREFIX)) {
++            installPackageFrom(url.substring(INSTALL_PREFIX.length()));
++            return;
++        }
+         runOnUiThread(new Runnable() {
+             public void run() {
+                 try {
++                    if (MakepadAlerts.handle(MakepadActivity.this, url)) {
++                        return;
++                    }
+                     Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                     startActivity(intent);
+@@ -3367,6 +3385,165 @@ public class MakepadActivity
+         });
+     }
+ 
++    // `openUrl("makepad-install:https://...")` downloads an APK of this app and hands it to the
++    // system installer. Android 12+ updates an app that installed itself without asking; the
++    // first time (or when another app installed it) the system shows one "Update" prompt.
++    private static final String INSTALL_PREFIX = "makepad-install:";
++    private android.content.BroadcastReceiver mInstallReceiver;
++
++    // The app reads how far the update is from this file in the cache directory: "done total"
++    // while it downloads, "installing" once the system has it, "error why" if it failed.
++    private void installProgress(String text) {
++        try {
++            java.io.File file = new java.io.File(getCacheDir(), "makepad-update.progress");
++            java.io.File part = new java.io.File(getCacheDir(), "makepad-update.progress.part");
++            try (java.io.FileOutputStream out = new java.io.FileOutputStream(part)) {
++                out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
++            }
++            if (!part.renameTo(file)) {
++                file.delete();
++                part.renameTo(file);
++            }
++        } catch (Exception e) {
++            Log.e("Makepad", "update progress: " + e);
++        }
++    }
++
++    private void installToast(final String vi, final String en) {
++        final boolean vietnamese = "vi".equals(java.util.Locale.getDefault().getLanguage());
++        runOnUiThread(new Runnable() {
++            public void run() {
++                android.widget.Toast.makeText(MakepadActivity.this, vietnamese ? vi : en,
++                        android.widget.Toast.LENGTH_LONG).show();
++            }
++        });
++    }
++
++    private void ensureInstallReceiver() {
++        if (mInstallReceiver != null) {
++            return;
++        }
++        mInstallReceiver = new android.content.BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                int status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
++                if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
++                    @SuppressWarnings("deprecation")
++                    Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
++                    if (confirm != null) {
++                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                        try {
++                            startActivity(confirm);
++                        } catch (Exception e) {
++                            Log.e("Makepad", "install confirm failed: " + e);
++                        }
++                    }
++                } else if (status != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
++                    String message = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
++                    Log.e("Makepad", "install failed: " + status + " " + message);
++                    installProgress("error " + (message != null ? message : ("status " + status)));
++                    installToast("Cập nhật không thành công", "The update did not install");
++                }
++            }
++        };
++        android.content.IntentFilter filter = new android.content.IntentFilter(getPackageName() + ".INSTALL_STATUS");
++        if (Build.VERSION.SDK_INT >= 33) {
++            registerReceiver(mInstallReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
++        } else {
++            registerReceiver(mInstallReceiver, filter);
++        }
++    }
++
++    private void installPackageFrom(final String url) {
++        MakepadAlerts.askOnce(this);
++        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
++            // Allowed once in the system settings; the next press installs.
++            installProgress("error " + (("vi".equals(java.util.Locale.getDefault().getLanguage()))
++                    ? "Cho phép ZoneTrading cài ứng dụng, rồi bấm cập nhật lần nữa"
++                    : "Allow ZoneTrading to install apps, then press update again"));
++            installToast("Cho phép ZoneTrading cài ứng dụng, rồi bấm cập nhật lần nữa",
++                    "Allow ZoneTrading to install apps, then press update again");
++            runOnUiThread(new Runnable() {
++                public void run() {
++                    try {
++                        Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
++                                Uri.parse("package:" + getPackageName()));
++                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                        startActivity(intent);
++                    } catch (Exception e) {
++                        Log.e("Makepad", "install settings failed: " + e);
++                    }
++                }
++            });
++            return;
++        }
++        ensureInstallReceiver();
++        installProgress("0 0");
++        new Thread(new Runnable() {
++            public void run() {
++                java.net.HttpURLConnection connection = null;
++                try {
++                    connection = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
++                    connection.setConnectTimeout(15000);
++                    connection.setReadTimeout(60000);
++                    if (connection.getResponseCode() != 200) {
++                        throw new java.io.IOException("HTTP " + connection.getResponseCode());
++                    }
++                    long size = connection.getContentLengthLong();
++                    android.content.pm.PackageInstaller installer = getPackageManager().getPackageInstaller();
++                    android.content.pm.PackageInstaller.SessionParams params =
++                            new android.content.pm.PackageInstaller.SessionParams(
++                                    android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
++                    params.setAppPackageName(getPackageName());
++                    if (size > 0) {
++                        params.setSize(size);
++                    }
++                    if (Build.VERSION.SDK_INT >= 31) {
++                        params.setRequireUserAction(
++                                android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
++                    }
++                    int id = installer.createSession(params);
++                    try (android.content.pm.PackageInstaller.Session session = installer.openSession(id)) {
++                        try (java.io.InputStream in = connection.getInputStream();
++                             java.io.OutputStream out = session.openWrite("update.apk", 0, size > 0 ? size : -1)) {
++                            byte[] buffer = new byte[65536];
++                            int n;
++                            long done = 0;
++                            long last = 0;
++                            while ((n = in.read(buffer)) > 0) {
++                                out.write(buffer, 0, n);
++                                done += n;
++                                long now = android.os.SystemClock.uptimeMillis();
++                                if (now - last > 200) {
++                                    installProgress(done + " " + Math.max(size, 0));
++                                    last = now;
++                                }
++                            }
++                            session.fsync(out);
++                            if (size > 0 && done != size) {
++                                throw new java.io.IOException("The download stopped early");
++                            }
++                        }
++                        installProgress("installing");
++                        Intent intent = new Intent(getPackageName() + ".INSTALL_STATUS").setPackage(getPackageName());
++                        int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
++                                | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
++                        android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(MakepadActivity.this, id, intent, flags);
++                        session.commit(pending.getIntentSender());
++                    }
++                } catch (Exception e) {
++                    Log.e("Makepad", "update download failed: " + e);
++                    installProgress("error " + e.getMessage());
++                    installToast("Không tải được bản cập nhật", "The update could not be downloaded");
++                } finally {
++                    if (connection != null) {
++                        connection.disconnect();
++                    }
++                }
++            }
++        }).start();
++    }
++
+     // Copy a picked `content://` document into `dest` (a plain file the
+     // app owns), so a process without a JVM can open it. Returns false
+     // when the document cannot be read.
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadUpdatedReceiver.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadUpdatedReceiver.java
+new file mode 100644
+index 00000000..4c3b786c
+--- /dev/null
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadUpdatedReceiver.java
+@@ -0,0 +1,70 @@
++package dev.makepad.android;
++
++import android.app.Notification;
++import android.app.NotificationChannel;
++import android.app.NotificationManager;
++import android.app.PendingIntent;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.os.Build;
++import android.util.Log;
++
++// After the app updated itself (see MakepadActivity.installPackageFrom), the system stopped it.
++// An app can declare this receiver for android.intent.action.MY_PACKAGE_REPLACED to open again:
++// it starts the launcher activity, and where the system does not let an app start an activity
++// from the background, a notification offers to open it with one touch.
++public class MakepadUpdatedReceiver extends BroadcastReceiver {
++    @Override
++    public void onReceive(Context context, Intent intent) {
++        if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) {
++            return;
++        }
++        // Only an update this app asked for opens it again; one from a store or adb does not.
++        java.io.File progress = new java.io.File(context.getCacheDir(), "makepad-update.progress");
++        if (!progress.isFile()) {
++            return;
++        }
++        progress.delete();
++        Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
++        if (launch == null) {
++            return;
++        }
++        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
++        try {
++            context.startActivity(launch);
++        } catch (Exception e) {
++            Log.e("Makepad", "reopen after update: " + e);
++        }
++        notifyUpdated(context, launch);
++    }
++
++    private static void notifyUpdated(Context context, Intent launch) {
++        try {
++            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
++            if (manager == null || (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled())) {
++                return;
++            }
++            boolean vietnamese = "vi".equals(java.util.Locale.getDefault().getLanguage());
++            String channel = "makepad_update";
++            if (Build.VERSION.SDK_INT >= 26) {
++                manager.createNotificationChannel(new NotificationChannel(channel,
++                        vietnamese ? "Cập nhật" : "Updates", NotificationManager.IMPORTANCE_HIGH));
++            }
++            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
++            PendingIntent open = PendingIntent.getActivity(context, 0, launch, flags);
++            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
++                    ? new Notification.Builder(context, channel)
++                    : new Notification.Builder(context);
++            CharSequence label = context.getApplicationInfo().loadLabel(context.getPackageManager());
++            builder.setSmallIcon(context.getApplicationInfo().icon)
++                    .setContentTitle(vietnamese ? label + " đã cập nhật" : label + " is updated")
++                    .setContentText(vietnamese ? "Chạm để mở" : "Touch to open")
++                    .setContentIntent(open)
++                    .setAutoCancel(true);
++            manager.notify(7301, builder.build());
++        } catch (Exception e) {
++            Log.e("Makepad", "update notification: " + e);
++        }
++    }
++}
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadAlerts.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadAlerts.java
+new file mode 100644
+index 00000000..0f1ee1e3
+--- /dev/null
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadAlerts.java
+@@ -0,0 +1,166 @@
++package dev.makepad.android;
++
++import android.app.Activity;
++import android.app.Notification;
++import android.app.NotificationChannel;
++import android.app.NotificationManager;
++import android.app.PendingIntent;
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.content.pm.PackageManager;
++import android.net.Uri;
++import android.os.Build;
++import android.provider.Settings;
++import android.util.Log;
++
++// System notifications an app asks for through openUrl:
++//   "makepad-notify-allow:" asks the person to allow them (the system prompt on Android 13+, the
++//                           app's notification settings when the prompt cannot show any more);
++//   "makepad-notify:title\nbody" shows one, which opens the app when touched.
++// Whether they are allowed is written to makepad-notify.allowed in the cache directory ("1" or
++// "0"), each time the app comes back to the front, so the app can show the real state.
++final class MakepadAlerts {
++    static final String ALLOW = "makepad-notify-allow:";
++    static final String SHOW = "makepad-notify:";
++    private static final String CHANNEL = "makepad_alerts";
++    private static final int ASK = 7302;
++    private static int sNext = 7400;
++
++    private MakepadAlerts() {}
++
++    // Called on the UI thread for every openUrl; true when the url was one of these.
++    static boolean handle(Activity activity, String url) {
++        if (url.startsWith(ALLOW)) {
++            ask(activity);
++            return true;
++        }
++        if (url.startsWith(SHOW)) {
++            show(activity, url.substring(SHOW.length()));
++            return true;
++        }
++        return false;
++    }
++
++    static boolean allowed(Context context) {
++        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
++        if (manager == null) {
++            return false;
++        }
++        if (Build.VERSION.SDK_INT >= 33
++                && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
++                        != PackageManager.PERMISSION_GRANTED) {
++            return false;
++        }
++        return Build.VERSION.SDK_INT < 24 || manager.areNotificationsEnabled();
++    }
++
++    static void writeState(Context context) {
++        try {
++            java.io.File file = new java.io.File(context.getCacheDir(), "makepad-notify.allowed");
++            java.io.File part = new java.io.File(context.getCacheDir(), "makepad-notify.allowed.part");
++            try (java.io.FileOutputStream out = new java.io.FileOutputStream(part)) {
++                out.write((allowed(context) ? "1" : "0").getBytes(java.nio.charset.StandardCharsets.UTF_8));
++            }
++            if (!part.renameTo(file)) {
++                file.delete();
++                part.renameTo(file);
++            }
++        } catch (Exception e) {
++            Log.e("Makepad", "notification state: " + e);
++        }
++    }
++
++    // Before an update: the system prompt once, never the settings, so the "updated · tap to
++    // open" notice can show where Android does not let the app open itself again.
++    static void askOnce(final Activity activity) {
++        if (Build.VERSION.SDK_INT < 33 || allowed(activity)) return;
++        activity.runOnUiThread(new Runnable() {
++            public void run() {
++                try {
++                    SharedPreferences prefs = activity.getSharedPreferences("makepad_alerts", Context.MODE_PRIVATE);
++                    if (prefs.getBoolean("asked", false)) return;
++                    prefs.edit().putBoolean("asked", true).apply();
++                    activity.requestPermissions(
++                            new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, ASK);
++                } catch (Exception e) {
++                    Log.e("Makepad", "ask for notifications: " + e);
++                }
++            }
++        });
++    }
++
++    static void ask(final Activity activity) {
++        activity.runOnUiThread(new Runnable() {
++            public void run() {
++                try {
++                    if (allowed(activity)) {
++                        writeState(activity);
++                        return;
++                    }
++                    SharedPreferences prefs = activity.getSharedPreferences("makepad_alerts", Context.MODE_PRIVATE);
++                    boolean asked = prefs.getBoolean("asked", false);
++                    // The system prompt shows at most twice; after that only the settings can allow them.
++                    if (Build.VERSION.SDK_INT >= 33
++                            && (!asked || activity.shouldShowRequestPermissionRationale(
++                                    android.Manifest.permission.POST_NOTIFICATIONS))) {
++                        prefs.edit().putBoolean("asked", true).apply();
++                        activity.requestPermissions(
++                                new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, ASK);
++                        return;
++                    }
++                    Intent settings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
++                    settings.putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
++                    if (Build.VERSION.SDK_INT < 26) {
++                        settings = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
++                                Uri.parse("package:" + activity.getPackageName()));
++                    }
++                    settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                    activity.startActivity(settings);
++                } catch (Exception e) {
++                    Log.e("Makepad", "ask for notifications: " + e);
++                }
++            }
++        });
++    }
++
++    static void show(Context context, String text) {
++        try {
++            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
++            if (manager == null || !allowed(context)) {
++                return;
++            }
++            int cut = text.indexOf('\n');
++            String title = cut < 0 ? text : text.substring(0, cut);
++            String body = cut < 0 ? "" : text.substring(cut + 1);
++            boolean vietnamese = "vi".equals(java.util.Locale.getDefault().getLanguage());
++            if (Build.VERSION.SDK_INT >= 26) {
++                manager.createNotificationChannel(new NotificationChannel(CHANNEL,
++                        vietnamese ? "Cảnh báo" : "Alerts", NotificationManager.IMPORTANCE_HIGH));
++            }
++            Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
++            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
++                    ? new Notification.Builder(context, CHANNEL)
++                    : new Notification.Builder(context);
++            builder.setSmallIcon(context.getApplicationInfo().icon)
++                    .setContentTitle(title)
++                    .setContentText(body)
++                    .setAutoCancel(true);
++            if (Build.VERSION.SDK_INT >= 16) {
++                builder.setStyle(new Notification.BigTextStyle().bigText(body));
++            }
++            if (launch != null) {
++                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
++                int flags = PendingIntent.FLAG_UPDATE_CURRENT
++                        | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
++                builder.setContentIntent(PendingIntent.getActivity(context, 1, launch, flags));
++            }
++            manager.notify(sNext++, builder.build());
++            if (sNext > 7499) {
++                sNext = 7400;
++            }
++        } catch (Exception e) {
++            Log.e("Makepad", "alert notification: " + e);
++        }
++    }
++}

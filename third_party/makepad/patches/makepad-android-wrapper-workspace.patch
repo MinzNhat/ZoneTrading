@@ -1,0 +1,44 @@
+--- a/tools/cargo_makepad/src/android/compile.rs
++++ b/tools/cargo_makepad/src/android/compile.rs
+@@ -543,6 +543,19 @@
+ }
+ 
+ pub(crate) fn extract_workspace_patch_sections(workspace_manifest: &str) -> String {
++    extract_sections(workspace_manifest, |section| section.starts_with("[patch."))
++}
++
++/// The sections a member's `x.workspace = true` keys read (`[workspace.package]`,
++/// `[workspace.dependencies]`, `[workspace.lints.*]`), so the wrapper's own workspace can
++/// answer them.
++pub(crate) fn extract_workspace_inherited_sections(workspace_manifest: &str) -> String {
++    extract_sections(workspace_manifest, |section| {
++        section.starts_with("[workspace.") && !section.starts_with("[workspace.metadata")
++    })
++}
++
++fn extract_sections(workspace_manifest: &str, wanted: impl Fn(&str) -> bool) -> String {
+     let mut out = String::new();
+     let mut current_section: Option<String> = None;
+     let mut current_body = Vec::new();
+@@ -553,7 +566,7 @@
+                 current_body.clear();
+                 return;
+             };
+-            if !section.starts_with("[patch.") {
++            if !wanted(&section) {
+                 current_body.clear();
+                 return;
+             }
+@@ -681,6 +694,12 @@
+ 
+     let workspace_manifest_path = workspace_root.join("Cargo.toml");
+     if let Ok(workspace_manifest) = fs::read_to_string(&workspace_manifest_path) {
++        // A member crate inherits version, dependencies and lints from its workspace.
++        let inherited = extract_workspace_inherited_sections(&workspace_manifest);
++        if !inherited.trim().is_empty() {
++            wrapper_manifest.push('\n');
++            wrapper_manifest.push_str(&rewrite_wrapper_manifest_paths(&inherited, &workspace_root));
++        }
+         let workspace_patches = extract_workspace_patch_sections(&workspace_manifest);
+         if !workspace_patches.trim().is_empty() {
+             wrapper_manifest.push('\n');

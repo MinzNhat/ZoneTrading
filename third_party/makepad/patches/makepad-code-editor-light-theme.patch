@@ -1,0 +1,77 @@
+diff --git a/code_editor/src/code_editor.rs b/code_editor/src/code_editor.rs
+index b644fde..1a2677f 100644
+--- a/code_editor/src/code_editor.rs
++++ b/code_editor/src/code_editor.rs
+@@ -245,6 +245,8 @@ pub struct CodeEditor {
+     draw_text: DrawCodeText,
+     #[live]
+     token_colors: TokenColors,
++    #[rust]
++    dark_colors: Option<(TokenColors, Vec4f, Vec4f)>,
+     #[live]
+     draw_indent_guide: DrawIndentGuide,
+     /// A folded line too small to read: one bar.
+@@ -1327,6 +1329,54 @@ impl CodeEditor {
+         }
+     }
+ 
++    /// Switches syntax & editor colours between high-contrast light theme and the default dark theme.
++    pub fn set_light_theme(&mut self, cx: &mut Cx, light: bool) {
++        let saved = self
++            .dark_colors
++            .get_or_insert_with(|| {
++                (
++                    self.token_colors.clone(),
++                    self.draw_bg.color,
++                    self.draw_gutter.color,
++                )
++            })
++            .clone();
++        if light {
++            let hex = |c: u32| {
++                vec4(
++                    ((c >> 16) & 0xff) as f32 / 255.0,
++                    ((c >> 8) & 0xff) as f32 / 255.0,
++                    (c & 0xff) as f32 / 255.0,
++                    1.0,
++                )
++            };
++            self.token_colors.unknown = hex(0x111827);
++            self.token_colors.identifier = hex(0x111827);
++            self.token_colors.branch_keyword = hex(0x7c3aed);
++            self.token_colors.loop_keyword = hex(0x7c3aed);
++            self.token_colors.other_keyword = hex(0x1d4ed8);
++            self.token_colors.comment = hex(0x4b5563);
++            self.token_colors.constant = hex(0xb45309);
++            self.token_colors.number = hex(0x0f766e);
++            self.token_colors.string = hex(0x15803d);
++            self.token_colors.function = hex(0x1d4ed8);
++            self.token_colors.typename = hex(0x0e7490);
++            self.token_colors.macro_identifier = hex(0x9333ea);
++            self.token_colors.attribute = hex(0x6d28d9);
++            self.token_colors.delimiter = hex(0x334155);
++            self.token_colors.delimiter_highlight = hex(0x111827);
++            self.token_colors.punctuator = hex(0x334155);
++            self.token_colors.whitespace = hex(0x9ca3af);
++            self.draw_bg.color = hex(0xffffff);
++            self.draw_gutter.color = hex(0x4b5563);
++        } else {
++            self.token_colors = saved.0;
++            self.draw_bg.color = saved.1;
++            self.draw_gutter.color = saved.2;
++        }
++        self.redraw(cx);
++    }
++
+     pub fn reset_cursor_blinker(&mut self, cx: &mut Cx) {
+         self.stop_blink_timers(cx);
+         self.animator_cut(cx, ids!(blink.off));
+@@ -3167,7 +3217,7 @@ struct ActiveSelection {
+ 
+ /// The colour of each kind of token, as the editor draws them; a view that
+ /// shows code outside an editor colours it the same way.
+-#[derive(Script, ScriptHook)]
++#[derive(Clone, Script, ScriptHook)]
+ pub struct TokenColors {
+     #[live]
+     unknown: Vec4f,

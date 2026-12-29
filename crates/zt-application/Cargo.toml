@@ -1,0 +1,20 @@
+[package]
+name = "zt-application"
+description = "Use cases and the ports through which they reach the outside world."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+zt-core.workspace = true
+zt-protocol.workspace = true
+zt-studies.workspace = true
+
+[lints]
+workspace = true
