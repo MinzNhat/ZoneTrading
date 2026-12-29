@@ -66,9 +66,9 @@ impl App {
         let market_map = self.page == Page::MarketMap;
         let news_page = self.page == Page::News;
         let api_base = self.auth.server_address();
-        let sources = self.connections.sources().unwrap_or(&[]);
-        let allow_vn = sources.iter().any(|s| s.id == "vn-stock");
-        let allow_us = sources.iter().any(|s| s.id == "us-stock");
+        let kinds = self.market.source_kinds();
+        let allow_vn = kinds.iter().any(|s| s == "vn-stock");
+        let allow_us = kinds.iter().any(|s| s == "us-stock");
         self.ui.market_map_page(cx, ids!(market_map_page)).show(
             cx,
             market_map,

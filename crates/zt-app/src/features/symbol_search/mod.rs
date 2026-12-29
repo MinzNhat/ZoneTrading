@@ -17,7 +17,7 @@ use zt_core::market::symbols::tag_choices;
 use zt_core::market::symbols::SourceChoice;
 use zt_core::market::symbols::Symbol;
 use zt_core::market::symbols::Tag;
-use zt_core::market::symbols::VN_STOCK;
+use zt_core::market::symbols::{US_STOCK, VN_STOCK};
 use zt_core::market::Timeframe;
 use zt_ui::{
     components::{
@@ -236,6 +236,7 @@ fn interval(text: &str) -> Option<Timeframe> {
 pub fn source_label(source: &str, label: &str, locale: Locale) -> String {
     match label {
         "" if source == VN_STOCK => locale.text(Message::SourceVietnam).to_string(),
+        "" if source == US_STOCK => locale.text(Message::MarketMapUsStocks).to_string(),
         "" if source == "binance-futures" => "Binance Futures".to_string(),
         "" if source.starts_with("binance") => "Binance Spot".to_string(),
         "" => "MT5".to_string(),
@@ -247,7 +248,9 @@ pub fn source_label(source: &str, label: &str, locale: Locale) -> String {
 fn source_icon(source: &str, label: &str) -> (Icon, Rgba) {
     match source {
         VN_STOCK => (Icon::Star, rgb(0xe0453a)),
+        US_STOCK => (Icon::Star, rgb(0x7e22ce)),
         _ if label.eq_ignore_ascii_case("VN Stocks") => (Icon::Star, rgb(0xe0453a)),
+        _ if label.eq_ignore_ascii_case("US Stocks") => (Icon::Star, rgb(0x7e22ce)),
         source if source.starts_with("binance") => (Icon::Binance, rgb(0xf0b90b)),
         _ => (Icon::Chart, rgb(0x3b8eea)),
     }
@@ -371,6 +374,8 @@ impl SymbolSearch {
                     .unwrap_or(&source);
                 let logo_source = if symbol.is_vn_stock() {
                     VN_STOCK
+                } else if symbol.is_us_stock() {
+                    US_STOCK
                 } else {
                     symbol
                         .server
