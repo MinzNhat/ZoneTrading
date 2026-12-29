@@ -1,0 +1,27 @@
+diff --git a/platform/src/os/web/web.js b/platform/src/os/web/web.js
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -3568,7 +3568,7 @@
+                     if (!selection_started) {
+                         cancel();
+                     }
+-                }, 0);
++                }, 1500);
+             }
+         };
+ 
+@@ -3586,8 +3586,12 @@
+         // pair below is the fallback for older engines; engines that expose
+         // neither signal cannot report cancellation until another result.
+         input.addEventListener('cancel', cancel);
+-        window.addEventListener('blur', on_blur);
+-        window.addEventListener('focus', on_focus);
++        // Browsers with the `cancel` event need no guess. In the others the window's focus
++        // comes back before `change` (Chrome reads the file first), so the guess waits.
++        if (!('oncancel' in input)) {
++            window.addEventListener('blur', on_blur);
++            window.addEventListener('focus', on_focus);
++        }
+ 
+         // This method is dispatched synchronously by do_wasm_pump(), so the
+         // click stays in the button/mouse event task whenever the app queued

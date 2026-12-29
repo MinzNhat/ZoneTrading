@@ -1,0 +1,39 @@
+diff --git a/widgets/core/src/live_annotate.rs b/widgets/core/src/live_annotate.rs
+index 849b38bb..aa32f6a9 100644
+--- a/widgets/core/src/live_annotate.rs
++++ b/widgets/core/src/live_annotate.rs
+@@ -748,10 +748,17 @@ pub fn app_status_path(dir: &Path, app_name: &str) -> PathBuf {
+ 
+ /// Current Unix epoch time in milliseconds.
+ fn unix_now_ms() -> u64 {
+-    SystemTime::now()
+-        .duration_since(UNIX_EPOCH)
+-        .unwrap_or_default()
+-        .as_millis() as u64
++    #[cfg(target_arch = "wasm32")]
++    {
++        (Cx::time_now() * 1000.0).max(0.0) as u64
++    }
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .unwrap_or_default()
++            .as_millis() as u64
++    }
+ }
+ 
+ /// Generate a strictly unique live-edit id (`LE-<epoch_ms>`) and its timestamp.
+diff --git a/widgets/core/src/window.rs b/widgets/core/src/window.rs
+index c8ce6903..0203aea1 100644
+--- a/widgets/core/src/window.rs
++++ b/widgets/core/src/window.rs
+@@ -3492,6 +3492,8 @@ fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+         } else {
+             self.window.title.clone()
+         };
++        // Browser builds have no native filesystem for the AI status watcher.
++        #[cfg(not(target_arch = "wasm32"))]
+         self.live_annotate.ensure_app_watcher(cx, &win_title);
+         let annotate_toggled = self.screen_cap.take_annotate_request();
+         if annotate_toggled {

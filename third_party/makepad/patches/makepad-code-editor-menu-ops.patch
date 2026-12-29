@@ -1,0 +1,78 @@
+--- a/code_editor/src/code_view.rs
++++ b/code_editor/src/code_view.rs
+@@ -420,6 +420,75 @@
+         self.redraw(cx);
+     }
+ 
++    /// Selects the whole document, as Ctrl+A does.
++    pub fn select_all(&mut self, cx: &mut Cx) {
++        if let Some(session) = &self.session {
++            session.set_selection(
++                Position::default(),
++                Affinity::Before,
++                SelectionMode::All,
++                NewGroup::Yes,
++            );
++            self.redraw(cx);
++        }
++    }
++
++    /// Whether some text is selected.
++    pub fn has_selection(&self) -> bool {
++        self.session
++            .as_ref()
++            .is_some_and(|session| session.selections().iter().any(|one| !one.is_empty()))
++    }
++
++    /// The selected text, as Ctrl+C copies it.
++    pub fn copy_selection(&self) -> String {
++        self.session.as_ref().map(|session| session.copy()).unwrap_or_default()
++    }
++
++    /// Takes the selected text away and gives it back, as Ctrl+X does.
++    pub fn cut_selection(&mut self, cx: &mut Cx) -> String {
++        let Some(session) = &self.session else {
++            return String::new();
++        };
++        let text = session.copy();
++        session.delete();
++        self.changed(cx);
++        text
++    }
++
++    /// Puts `text` in the place of the selection, as a paste does.
++    pub fn paste_text(&mut self, cx: &mut Cx, text: &str) {
++        if let Some(session) = &self.session {
++            session.paste(text.into());
++            self.changed(cx);
++        }
++    }
++
++    /// Takes back the last change, as Ctrl+Z does.
++    pub fn undo(&mut self, cx: &mut Cx) {
++        if self.session.as_ref().is_some_and(|session| session.undo()) {
++            self.changed(cx);
++        }
++    }
++
++    /// Does again what was taken back, as Ctrl+Y does.
++    pub fn redo(&mut self, cx: &mut Cx) {
++        if self.session.as_ref().is_some_and(|session| session.redo()) {
++            self.changed(cx);
++        }
++    }
++
++    fn changed(&mut self, cx: &mut Cx) {
++        if let Some(session) = &mut self.session {
++            session.handle_changes();
++        }
++        if self.find.open {
++            self.refresh_find();
++        }
++        cx.widget_action(self.uid, CodeViewAction::Changed);
++        self.redraw(cx);
++    }
++
+     pub fn goto_is_open(&self) -> bool {
+         self.goto.open
+     }

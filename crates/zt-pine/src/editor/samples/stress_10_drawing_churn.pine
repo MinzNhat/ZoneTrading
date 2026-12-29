@@ -1,0 +1,45 @@
+//@version=6
+indicator("Stress 10 · Drawing churn", overlay = true, max_lines_count = 100, max_boxes_count = 50, max_labels_count = 100)
+// Pivots become zones; zones are trimmed, extended and deleted as price moves through them.
+left = input.int(5, "Pivot left")
+right = input.int(5, "Pivot right")
+keep = input.int(12, "Zones kept")
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var zones = array.new<box>()
+var tops = array.new<line>()
+var marks = array.new<label>()
+atr = ta.atr(14)
+if not na(ph)
+    b = box.new(bar_index - right, ph, bar_index, ph - atr * 0.5, border_color = color.new(color.red, 40), bgcolor = color.new(color.red, 88), extend = extend.right)
+    array.push(zones, b)
+    array.push(tops, line.new(bar_index - right, ph, bar_index, ph, color = color.red, style = line.style_dotted, extend = extend.right))
+    array.push(marks, label.new(bar_index - right, ph, "PH", style = label.style_label_down, color = color.new(color.red, 20), textcolor = color.white, size = size.tiny))
+if not na(pl)
+    b = box.new(bar_index - right, pl + atr * 0.5, bar_index, pl, border_color = color.new(color.green, 40), bgcolor = color.new(color.green, 88), extend = extend.right)
+    array.push(zones, b)
+    array.push(tops, line.new(bar_index - right, pl, bar_index, pl, color = color.green, style = line.style_dotted, extend = extend.right))
+    array.push(marks, label.new(bar_index - right, pl, "PL", style = label.style_label_up, color = color.new(color.green, 20), textcolor = color.white, size = size.tiny))
+// A zone that price closes through stops extending and fades.
+if array.size(zones) > 0
+    for i = array.size(zones) - 1 to 0
+        b = array.get(zones, i)
+        top = box.get_top(b)
+        bot = box.get_bottom(b)
+        if close > top + atr or close < bot - atr
+            box.set_extend(b, extend.none)
+            box.set_right(b, bar_index)
+            box.set_bgcolor(b, color.new(color.gray, 94))
+            box.set_border_color(b, color.new(color.gray, 70))
+            line.set_extend(array.get(tops, i), extend.none)
+            line.set_x2(array.get(tops, i), bar_index)
+while array.size(zones) > keep
+    box.delete(array.shift(zones))
+    line.delete(array.shift(tops))
+    label.delete(array.shift(marks))
+// A linefill between the two newest pivot lines.
+var linefill lf = na
+if array.size(tops) >= 2 and barstate.islast
+    lf := linefill.new(array.get(tops, array.size(tops) - 1), array.get(tops, array.size(tops) - 2), color.new(color.blue, 92))
+if barstate.islast
+    label.new(bar_index, close, "zones " + str.tostring(array.size(zones)) + " · lines " + str.tostring(array.size(tops)) + " · labels " + str.tostring(array.size(marks)), style = label.style_label_left, color = color.new(color.gray, 20), textcolor = color.white)

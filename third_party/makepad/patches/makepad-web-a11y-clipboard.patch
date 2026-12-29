@@ -1,0 +1,73 @@
+--- a/platform/src/os/web/a11y.js	2026-12-25 23:44:46.812351300 +0700
++++ b/platform/src/os/web/a11y.js	2026-12-25 23:46:49.886486800 +0700
+@@ -27,6 +27,29 @@
+         this.checkAtStartup = new URLSearchParams(location.search).get("a11y_selfcheck") === "1";
+         window.makepadA11ySelfCheck = () => this.selfCheck();
+         window.makepadA11ySetEnabled = enabled => this.setEnabled(Boolean(enabled));
++        // With the mirror on there is no hidden IME textarea: widgets drawn on the canvas
++        // (CodeView, the chart) get the clipboard here. Native semantic inputs keep theirs.
++        window.addEventListener("paste", event => this.clipboard(event, "paste"));
++        window.addEventListener("copy", event => this.clipboard(event, "copy"));
++        window.addEventListener("cut", event => this.clipboard(event, "cut"));
++        // rawKey cancels every key it takes, and a cancelled Ctrl/Cmd+V, C or X never becomes
++        // paste/copy/cut. Those keys reach the app here, before rawKey, left to the browser.
++        window.addEventListener("keydown", event => {
++            const clip = (event.ctrlKey || event.metaKey) && !event.altKey
++                && ["v", "c", "x"].includes((event.key || "").toLowerCase());
++            if (!this.enabled || !clip || this.ownsClipboard(event.target)) return;
++            event.stopPropagation();
++            if (event.key.toLowerCase() !== "v") {
++                // What the app would copy, ready before the browser asks for it.
++                this.app.clear_copy_flavours();
++                this.app.to_wasm.ToWasmTextCopy();
++            }
++            const key = {key_code: event.keyCode, char_code: event.charCode, is_repeat: event.repeat,
++                time: event.timeStamp / 1000, modifiers: (event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0)
++                    | (event.metaKey ? 8 : 0)};
++            this.app.to_wasm.ToWasmKeyDown({key});
++            this.app.do_wasm_pump();
++        }, true);
+         app.canvas.tabIndex = -1;
+         for (const [type, down] of [["keydown", true], ["keyup", false]]) {
+             app.canvas.addEventListener(type, event => {
+@@ -579,4 +602,40 @@
+         }
+         return `makepad a11y self-check: ${errors.length ? "FAIL" : "PASS"} (${this.nodes.size} nodes)${errors.length ? "\n" + errors.join("\n") : ""}`;
+     }
++
++    ownsClipboard(target) {
++        if (!target || !["INPUT", "TEXTAREA"].includes(target.tagName)) return false;
++        for (const [id, el] of this.elements) {
++            if (el === target) return this.hasSemanticText(this.nodes.get(id) || {actions: 0});
++        }
++        // A text field that is not the mirror's is the page's own.
++        return true;
++    }
++
++    clipboard(event, kind) {
++        if (!this.enabled || this.ownsClipboard(event.target)) return;
++        const data = event.clipboardData;
++        if (!data) return;
++        if (kind === "paste") {
++            event.preventDefault();
++            const text = data.getData("text/plain");
++            this.app.to_wasm.ToWasmPasteFlavours({
++                text,
++                html: data.getData("text/html"),
++                markdown: data.getData("text/markdown"),
++            });
++            if (text) {
++                this.app.to_wasm.ToWasmTextInput({was_paste: true, input: text, replace_last: false});
++            }
++            this.app.do_wasm_pump();
++            return;
++        }
++        const text = this.app.text_copy_response || "";
++        if (!text) return;
++        event.preventDefault();
++        data.setData("text/plain", text);
++        if (this.app.text_copy_html) data.setData("text/html", this.app.text_copy_html);
++        if (this.app.text_copy_markdown) data.setData("text/markdown", this.app.text_copy_markdown);
++        setTimeout(() => this.app.clear_copy_flavours(), 0);
++    }
+ }

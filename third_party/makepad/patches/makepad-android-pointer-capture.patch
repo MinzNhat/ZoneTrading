@@ -1,0 +1,128 @@
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
+index d321157b..032de72e 100644
+--- a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
+@@ -524,6 +524,79 @@ class MakepadSurface
+ 
+     MakepadA11yProvider a11y() { return a11yProvider; }
+ 
++    // Pointer capture (the HAL's pointer PIN): the system pointer hides and stays put while the
++    // mouse keeps moving, so an app can hold a gesture inside a shape. The moves come relative;
++    // they go on from where the pointer was, as hovers at that virtual place. The buttons held
++    // when the capture began stay held: Android ends the pointer's own stream (a cancel) and
++    // the first captured moves may not report them, so only a real release lets them go.
++    private boolean pointerCaptured = false;
++
++    void setPointerCaptured(boolean on) {
++        if (Build.VERSION.SDK_INT < 26) return;
++        if (on) {
++            if (pointerCaptured) return;
++            pointerCaptured = true;
++            setFocusable(true);
++            setFocusableInTouchMode(true);
++            requestFocus();
++            setOnCapturedPointerListener((v, event) -> handleCapturedPointer(event));
++            requestPointerCapture();
++        } else {
++            pointerCaptured = false;
++            // Always handed back, even when the system already took it: never left hidden.
++            releasePointerCapture();
++        }
++    }
++
++    // The pointer's own stream while it is captured: its cancel and its last moves are not a
++    // release of the button.
++    private boolean capturedStream(MotionEvent event) {
++        return pointerCaptured && isMouse(event);
++    }
++
++    @Override
++    public boolean dispatchTouchEvent(MotionEvent event) {
++        if (capturedStream(event)) return true;
++        return super.dispatchTouchEvent(event);
++    }
++
++    @Override
++    public boolean dispatchGenericMotionEvent(MotionEvent event) {
++        if (capturedStream(event)) return true;
++        return super.dispatchGenericMotionEvent(event);
++    }
++
++    private boolean handleCapturedPointer(MotionEvent event) {
++        int history = event.getHistorySize();
++        for (int h = 0; h < history; h++) {
++            mouseX += event.getHistoricalX(h);
++            mouseY += event.getHistoricalY(h);
++        }
++        mouseX += event.getX();
++        mouseY += event.getY();
++        mouseX = Math.max(0.0f, Math.min(mouseX, getWidth()));
++        mouseY = Math.max(0.0f, Math.min(mouseY, getHeight()));
++        int action = event.getActionMasked();
++        int next = mouseButtons;
++        int button = event.getActionButton() & 7;
++        if (action == MotionEvent.ACTION_BUTTON_PRESS) next |= button;
++        if (action == MotionEvent.ACTION_BUTTON_RELEASE) next &= ~button;
++        if (action == MotionEvent.ACTION_UP) next = event.getButtonState() & 7;
++        MakepadNative.surfaceOnMouseHover(mouseX, mouseY, event.getMetaState(), false);
++        updateMouseButtons(next, event.getMetaState());
++        return true;
++    }
++
++    @Override
++    public void onPointerCaptureChange(boolean hasCapture) {
++        super.onPointerCaptureChange(hasCapture);
++        // The system took the capture away (the window lost focus): the gesture ends.
++        if (!hasCapture && pointerCaptured) {
++            pointerCaptured = false;
++            releaseMouseButtons();
++        }
++    }
++
+     // Shared Editable buffer for IME - this is the source of truth for Java side
+     private SpannableStringBuilder mEditable = new SpannableStringBuilder();
+ 
+@@ -2471,6 +2544,13 @@ public class MakepadActivity
+ 
+     // Makes the views Android draws for us, like the copy/paste toolbar and the splash screen,
+     // look light or dark. Takes one of the NATIVE_APPEARANCE_* values.
++    // The HAL's pointer PIN / UNPIN: see MakepadSurface.setPointerCaptured.
++    public void setPointerCaptured(final boolean on) {
++        runOnUiThread(() -> {
++            if (view != null) view.setPointerCaptured(on);
++        });
++    }
++
+     public void setNativeAppearance(final int appearance) {
+         runOnUiThread(new Runnable() {
+                 @Override
+diff --git a/platform/hal/src/backend/android/jni.rs b/platform/hal/src/backend/android/jni.rs
+index 0cf5009d..b06791f1 100644
+--- a/platform/hal/src/backend/android/jni.rs
++++ b/platform/hal/src/backend/android/jni.rs
+@@ -199,6 +199,10 @@ pub(super) fn hide_surface_cover() {
+         void(env, activity, c"requestSurfaceSnapshotRefresh", c"()V", &[]);
+     });
+ }
++/// The pointer PIN (`on`) and UNPIN of `PointerLock`: Android's pointer capture.
++pub(super) fn set_pointer_captured(on: bool) -> bool {
++    with_activity(|env, activity| unsafe { void(env, activity, c"setPointerCaptured", c"(Z)V", &[jvalue { z: on as jboolean }]) }).unwrap_or(false)
++}
+ pub(super) fn set_native_appearance(value: u32) -> bool {
+     with_activity(|env, activity| unsafe { void(env, activity, c"setNativeAppearance", c"(I)V", &[jvalue { i: value as jint }]) }).unwrap_or(false)
+ }
+diff --git a/platform/hal/src/backend/android/shell.rs b/platform/hal/src/backend/android/shell.rs
+index a38335b3..d99c2ccd 100644
+--- a/platform/hal/src/backend/android/shell.rs
++++ b/platform/hal/src/backend/android/shell.rs
+@@ -177,6 +177,10 @@ fn command(&mut self, sid: u32, cmd: OsCmd) -> bool {
+             // (the display's, whichever window asks: it may come before the XR window is registered)
+             OsCmd::XrRefreshRate { millihertz, .. } => { super::xr::refresh_rate(millihertz); true }
+             OsCmd::XrHaptic { hand, amplitude, duration_us, .. } => { super::xr::haptic(hand, amplitude, duration_us); true }
++            OsCmd::PointerLock { id, mode } if lock(&Shared::global().state).recipient == Some((sid, id)) => {
++                use crate::pointer_lock::{LOCK, PIN, REPIN};
++                jni::set_pointer_captured(matches!(mode, LOCK | PIN | REPIN))
++            }
+             OsCmd::FrameRequest { id } => { lock(&Shared::global().state).pending.insert((sid, id)); jni::request_frame(); true }
+             cmd @ (OsCmd::ImeShow { .. } | OsCmd::ImeHide { .. } | OsCmd::ImeSync { .. }) => {
+                 if lock(&Shared::global().state).ime_session != Some(sid) { return false; }

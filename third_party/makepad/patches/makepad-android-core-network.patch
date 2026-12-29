@@ -1,0 +1,13 @@
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java
+--- a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadSocketStream.java
+@@ -54,7 +54,9 @@
+             socket.setTcpNoDelay(true);
+ 
+             if (useTls) {
++                socket.setSoTimeout(CONNECT_TIMEOUT_MS);
+                 socket = createTlsSocket(socket, host, port, ignoreSslCert);
++                socket.setSoTimeout(0);
+             }
+ 
+             mSocket = socket;

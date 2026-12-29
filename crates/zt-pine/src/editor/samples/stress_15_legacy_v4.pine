@@ -1,0 +1,32 @@
+//@version=4
+study("Stress 15 · Legacy v4 + AI repairs", shorttitle="v4", overlay=true)
+// A v4 script as old forums post it, with the habits chat models add on top.
+fast = input(9, title="Fast", type=input.integer)
+slow = input(21, title="Slow", type=input.integer)
+src = input(close, title="Source", type=input.source)
+showBg = input(true, title="Background")
+
+f = ema(src, fast);
+s = sma(src, slow);
+up = crossover(f, s) && volume > 0
+dn = crossunder(f, s) && volume > 0
+trend = iff(f > s, 1, iff(f < s, -1, 0))
+/* the band follows the ATR
+   of the last 14 bars */
+band = atr(14) * 1.5
+hi = highest(high, 20)
+lo = lowest(low, 20)
+
+plot(f, title="Fast", color=color.aqua, linewidth=2, transp=0)
+plot(s, title="Slow", color=color.orange, linewidth=2, transp=20)
+plot(s + band, title="Upper", color=color.gray, transp=60)
+plot(s - band, title="Lower", color=color.gray, transp=60)
+bgcolor(showBg and trend == 1 ? color.green : showBg and trend == -1 ? color.red : na, transp=92)
+plotshape(up, title="Up", style=shape.triangleup, location=location.belowbar, color=color.lime, size=size.small)
+plotshape(dn, title="Down", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.small)
+dayHigh = security(tickerid, "D", high)
+plot(dayHigh, title="Day high", color=color.yellow, style=plot.style_stepline, transp=30)
+var label last = na
+if barstate.islast
+  label.delete(last)
+  last := label.new(bar_index, hi, "trend " + tostring(trend) + " · range " + tostring(hi - lo, "#.##"), style=label.style_labeldown, color=color.navy, textcolor=color.white)

@@ -1,0 +1,32 @@
+diff --git a/code_editor/src/document.rs b/code_editor/src/document.rs
+index 000000000..111111111 100644
+--- a/code_editor/src/document.rs
++++ b/code_editor/src/document.rs
+@@ -471,7 +471,10 @@ impl CodeDocument {
+             prev_edit_start = edit_start;
+         }
+         drop(history);
+-        self.autoindent(&line_ranges, settings.tab_column_count, &mut edits);
++        // Preserve original indentation on paste (indentation-sensitive languages like Pine/Python).
++        if !matches!(kind, EditKind::Other | EditKind::Group(_)) {
++            self.autoindent(&line_ranges, settings.tab_column_count, &mut edits);
++        }
+         self.update_after_edit(Some(session_id), None, &edits);
+     }
+ 
+diff --git a/code_editor/src/text.rs b/code_editor/src/text.rs
+index 000000000..111111111 100644
+--- a/code_editor/src/text.rs
++++ b/code_editor/src/text.rs
+@@ -152,7 +152,10 @@ impl From<char> for Text {
+ impl From<&str> for Text {
+     fn from(string: &str) -> Self {
+         Self {
+-            lines: string.split('\n').map(|string| string.to_owned()).collect(),
++            lines: string
++                .split('\n')
++                .map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned())
++                .collect(),
+         }
+     }
+ }

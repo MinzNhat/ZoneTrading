@@ -1,0 +1,32 @@
+//@version=6
+strategy("Stress 7 · Pyramiding & partial exits", overlay = true, initial_capital = 50000, pyramiding = 3, default_qty_type = strategy.fixed, default_qty_value = 2, commission_type = strategy.commission.percent, commission_value = 0.02)
+len = input.int(30, "Donchian length")
+atrLen = input.int(14, "ATR length")
+upper = ta.highest(close, len)[1]
+lower = ta.lowest(close, len)[1]
+mid = math.avg(upper, lower)
+atr = ta.atr(atrLen)
+p1 = plot(upper, "Upper", color.new(color.green, 30))
+p2 = plot(lower, "Lower", color.new(color.red, 30))
+plot(mid, "Middle", color.new(color.gray, 40), style = plot.style_stepline)
+fill(p1, p2, color.new(color.blue, 95))
+if close > upper and strategy.opentrades < 3
+    strategy.entry("L" + str.tostring(strategy.opentrades + 1), strategy.long)
+if close < lower and strategy.position_size > 0
+    strategy.close_all(comment = "Break down")
+if strategy.position_size > 0
+    strategy.exit("TP1", from_entry = "L1", qty_percent = 50, limit = strategy.position_avg_price + atr * 2, stop = strategy.position_avg_price - atr * 1.5)
+    strategy.exit("TP2", from_entry = "L2", limit = strategy.position_avg_price + atr * 3, stop = mid)
+if close < lower and strategy.position_size == 0
+    strategy.entry("S", strategy.short, qty = 1)
+if strategy.position_size < 0 and close > mid
+    strategy.close("S", comment = "Back to middle")
+plotshape(strategy.position_size > 0 and strategy.position_size[1] <= 0, "Long on", shape.labelup, location.belowbar, color.green, text = "L")
+plotshape(strategy.position_size < 0 and strategy.position_size[1] >= 0, "Short on", shape.labeldown, location.abovebar, color.red, text = "S")
+var r = table.new(position.bottom_right, 2, 9, bgcolor = color.new(color.black, 15))
+if barstate.islast
+    rows = array.from("Net profit", "Trades", "Win", "Loss", "Max drawdown", "Avg trade", "Open trades", "Position", "Equity")
+    vals = array.from(str.tostring(strategy.netprofit, "#.##"), str.tostring(strategy.closedtrades), str.tostring(strategy.wintrades), str.tostring(strategy.losstrades), str.tostring(strategy.max_drawdown, "#.##"), str.tostring(strategy.avg_trade, "#.##"), str.tostring(strategy.opentrades), str.tostring(strategy.position_size), str.tostring(strategy.equity, "#.##"))
+    for i = 0 to array.size(rows) - 1
+        table.cell(r, 0, i, array.get(rows, i), text_color = color.gray)
+        table.cell(r, 1, i, array.get(vals, i), text_color = color.white)

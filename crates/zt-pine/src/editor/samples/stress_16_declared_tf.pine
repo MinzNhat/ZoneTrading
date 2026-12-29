@@ -1,0 +1,21 @@
+//@version=6
+indicator("Stress 16 · Script on 4h (timeframe=)", shorttitle = "4h", overlay = true, timeframe = "240", timeframe_gaps = false)
+// The whole script runs on 4-hour bars built from the chart's; values repeat on chart bars.
+len = input.int(10, "Length")
+basis = ta.sma(close, len)
+dev = ta.stdev(close, len) * 2
+rsi = ta.rsi(close, 14)
+plot(basis, "Basis 4h", color = color.new(color.blue, 0), linewidth = 2)
+upper = plot(basis + dev, "Upper 4h", color = color.new(color.teal, 40))
+lower = plot(basis - dev, "Lower 4h", color = color.new(color.teal, 40))
+fill(upper, lower, color = color.new(color.teal, 92))
+plotshape(ta.crossover(rsi, 50), "RSI up", shape.circle, location.belowbar, color.lime, size = size.tiny)
+plotshape(ta.crossunder(rsi, 50), "RSI down", shape.circle, location.abovebar, color.red, size = size.tiny)
+if ta.pivothigh(high, 3, 3)
+    line.new(bar_index - 3, high[3], bar_index + 2, high[3], color = color.orange, width = 2)
+var table t = table.new(position.top_right, 2, 2, bgcolor = color.new(color.black, 20))
+if barstate.islast
+    t.cell(0, 0, "Period", text_color = color.white)
+    t.cell(1, 0, timeframe.period, text_color = color.white)
+    t.cell(0, 1, "RSI 4h", text_color = color.white)
+    t.cell(1, 1, str.tostring(rsi, "#.0"), text_color = color.white)

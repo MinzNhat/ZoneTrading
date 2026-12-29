@@ -1,0 +1,457 @@
+diff --git a/draw/src/draw_list_2d.rs b/draw/src/draw_list_2d.rs
+index 4a0869b0..a2977b78 100644
+--- a/draw/src/draw_list_2d.rs
++++ b/draw/src/draw_list_2d.rs
+@@ -16,6 +16,8 @@ pub trait DrawListExt {
+     fn draw_list_id(&self) -> DrawListId;
+     fn set_view_transform(&self, cx: &mut Cx, mat: &Mat4f);
+     fn set_view_transform_self_only(&self, cx: &mut Cx, mat: &Mat4f);
++    /// Fades this list and the lists in it: 0 as drawn, 1 gone.
++    fn set_fade_out(&self, cx: &mut Cx, fade_out: f32);
+     fn begin_always(&mut self, cx: &mut CxDraw);
+     fn begin_maybe(&mut self, cx: &mut CxDraw, will_redraw: bool) -> Redrawing;
+     fn end(&mut self, cx: &mut CxDraw);
+@@ -86,6 +88,22 @@ fn set_view_transform_self_only(&self, cx: &mut Cx, mat: &Mat4f) {
+         cx.draw_lists[self.id()].set_uniform_view_transform(mat, uniforms_gen);
+     }
+ 
++    fn set_fade_out(&self, cx: &mut Cx, fade_out: f32) {
++        let mut lists = vec![self.id()];
++        while let Some(id) = lists.pop() {
++            if cx.draw_lists.is_id_freed(id) {
++                continue;
++            }
++            let uniforms_gen = cx.next_uniform_gen();
++            cx.draw_lists[id].set_uniform_fade_out(fade_out, uniforms_gen);
++            let list = &cx.draw_lists[id];
++            for index in 0..list.draw_item_order_len() {
++                let item = list.draw_item_id_at_order_index(index);
++                lists.extend(item.and_then(|item| list.draw_items[item].sub_list()));
++            }
++        }
++    }
++
+     fn begin_always(&mut self, cx: &mut CxDraw) {
+         self.begin_maybe(cx, true).expect_redraw();
+     }
+diff --git a/platform/shader/src/shader_ir_draw.rs b/platform/shader/src/shader_ir_draw.rs
+index 55d23361..9dd7490f 100644
+--- a/platform/shader/src/shader_ir_draw.rs
++++ b/platform/shader/src/shader_ir_draw.rs
+@@ -1038,6 +1038,45 @@ fn xr_clip_volume(b: &mut Bld, world: u32, vec4: TyId, vec3: TyId, mat4: TyId) {
+     b.f.body.push(Stmt::If(c, vec![Stmt::Discard], Vec::new()));
+ }
+ 
++/// `color * (1 - draw_list.fade_out)`: the colour is premultiplied, so all four lanes scale. A
++/// shader without the draw list uniforms keeps its colour.
++fn list_fade_out(b: &mut Bld, color: u32, vec4: TyId) -> u32 {
++    let list = b.m.globals.iter().position(|g| {
++        g.kind == IrGlobalKind::Io(IrIo::UniformBuffer) && g.name == id!(draw_list)
++    });
++    let Some(list) = list else { return color };
++    let IrTy::Struct(si) = b.m.get(b.m.globals[list].ty).clone() else { return color };
++    let fields = &b.m.structs[si as usize].fields;
++    let Some(field) = fields.iter().position(|f| f.name == id!(fade_out)) else { return color };
++    let blk = b.glob(list as GlobalId);
++    let gone = b.e(ExprKind::Field(blk, field as u32), TY_F32);
++    let one = b.f32(1.0);
++    let kept = b.bin(BinOp::Sub, one, gone, TY_F32);
++    b.bin(BinOp::Mul, color, kept, vec4)
++}
++
++/// The same for the backends whose `depth_clip` only returns its colour: the colour is faded
++/// before it gets there.
++fn fade_before_depth_clip(ir: &mut IrModule) {
++    let vec4 = ir.vec_ty(4, IrScalar::F32);
++    for index in 0..ir.functions.len() {
++        let is_clip = |e: &Expr| matches!(e.kind, ExprKind::DepthClip(..));
++        if !ir.functions[index].exprs.iter().any(is_clip) {
++            continue;
++        }
++        let f = std::mem::replace(&mut ir.functions[index], IrFunction::new(String::new(), vec4));
++        let mut b = Bld { f, m: ir };
++        for at in 0..b.f.exprs.len() {
++            if let ExprKind::DepthClip(world, color, clip) = b.f.exprs[at].kind {
++                let color = list_fade_out(&mut b, color, vec4);
++                b.f.exprs[at].kind = ExprKind::DepthClip(world, color, clip);
++            }
++        }
++        let f = b.f;
++        ir.functions[index] = f;
++    }
++}
++
+ /// `depth_clip(world, color, clip)` as an IR function (the XR depth clip:
+ /// fragments behind the XR depth texture are discarded).
+ fn build_depth_clip(ir: &mut IrModule, xr: bool, xr_depth: GlobalId, view_id: GlobalId) {
+@@ -1067,6 +1106,7 @@ fn build_depth_clip(ir: &mut IrModule, xr: bool, xr_depth: GlobalId, view_id: Gl
+     let clip = 2u32;
+     let ret_color = |b: &mut Bld| -> Vec<Stmt> {
+         let c = b.e(ExprKind::Param(color), vec4);
++        let c = list_fade_out(b, c, vec4);
+         vec![Stmt::Return(c)]
+     };
+     // The draw list's XR clip volume (`DrawListUniforms::xr_clip`) first, for every draw of the
+@@ -1318,6 +1358,7 @@ fn gl_attr_ty(ir: &mut IrModule, ty: &ShaderTypeKind) -> TyId {
+ /// backend, and GL's clip space (Y flipped for bottom-up targets, z moved
+ /// to -w..w unless Vulkan renders).
+ pub fn build_gl_entries(output: &ShaderOutput, ir: &mut IrModule, types: &impl crate::shader_types::ShaderTypes) -> GlDrawInfo {
++    fade_before_depth_clip(ir);
+     let mut info = GlDrawInfo::default();
+     let typed = has_compact(types, output);
+     info.typed_geometry = typed;
+@@ -1715,6 +1756,7 @@ pub fn index_to_semantic(index: usize) -> String {
+ /// backend. No XR variant and no depth clip (`depth_clip` returns its
+ /// colour).
+ pub fn build_hlsl_entries(output: &ShaderOutput, ir: &mut IrModule, types: &impl crate::shader_types::ShaderTypes) -> HlslDrawInfo {
++    fade_before_depth_clip(ir);
+     let mut info = HlslDrawInfo::default();
+     info.storage_buffers = output.storage_buffers.clone();
+     let mut instance = Vec::new();
+@@ -2104,6 +2146,7 @@ pub struct MetalDrawInfo {
+ /// uniforms read in place through the context, varyings packed as on every
+ /// backend. No XR variant and no depth clip.
+ pub fn build_metal_entries(output: &ShaderOutput, ir: &mut IrModule, types: &impl crate::shader_types::ShaderTypes) -> MetalDrawInfo {
++    fade_before_depth_clip(ir);
+     let mut info = MetalDrawInfo::default();
+     info.storage_buffers = output.storage_buffers.clone();
+     let mut geometry = Vec::new();
+diff --git a/platform/src/draw_list.rs b/platform/src/draw_list.rs
+index 4cbc5cfa..09ef97ff 100644
+--- a/platform/src/draw_list.rs
++++ b/platform/src/draw_list.rs
+@@ -1997,8 +1997,10 @@ pub struct DrawListUniforms {
+     /// 1: `xr_clip` is on for this list (0, the default: off).
+     #[live]
+     pub xr_clip_on: f32,
++    /// How far this list's draws are faded out: 0 (the default) as drawn, 1 gone. The
++    /// fragment's last step applies it, so a whole overlay fades without being drawn again.
+     #[live]
+-    pub pad2: f32,
++    pub fade_out: f32,
+     /// An XR clip volume for this list's 3D draws: the matrix that maps a fragment's world
+     /// position (`view_transform * position`, the room in a headset) into the unit box
+     /// [-1, 1]^3. While `xr_clip_on` is 1 `depth_clip` discards the fragments outside it (one
+@@ -2012,7 +2014,7 @@ pub struct DrawListUniforms {
+     view_clip: Vec4f,
+     view_shift: Vec2f,
+     xr_clip_on: f32,
+-    pad2: f32,
++    fade_out: f32,
+     xr_clip: Mat4f,
+ );
+ 
+@@ -2025,7 +2027,7 @@ fn default() -> Self {
+             view_clip: vec4(-f32::MAX, -f32::MAX, f32::MAX, f32::MAX),
+             view_shift: vec2(0.0, 0.0),
+             xr_clip_on: 0.0,
+-            pad2: 0.0,
++            fade_out: 0.0,
+             xr_clip: Mat4f::identity(),
+         }
+     }
+@@ -2732,6 +2734,13 @@ pub fn set_uniform_view_transform(&mut self, transform: &Mat4f, uniforms_gen: u6
+         self.uniforms_gen = uniforms_gen;
+     }
+ 
++    #[inline]
++    pub fn set_uniform_fade_out(&mut self, fade_out: f32, uniforms_gen: u64) {
++        debug_assert_ne!(uniforms_gen, 0);
++        self.draw_list_uniforms.fade_out = fade_out;
++        self.uniforms_gen = uniforms_gen;
++    }
++
+     /// Raise a backend walk's running paint-order depth counter to this
+     /// sub-list's floor, on the way into it. See [`CxDrawList::overlay_z_lift`].
+     ///
+diff --git a/widgets/core/src/lib.rs b/widgets/core/src/lib.rs
+index 9a4ffd7f..87ef9b7e 100644
+--- a/widgets/core/src/lib.rs
++++ b/widgets/core/src/lib.rs
+@@ -94,6 +94,7 @@
+ pub mod slider;
+ pub mod text_input;
+ pub mod drop_slider;
++pub mod overlay_motion;
+ pub mod overlay_place;
+ pub mod tip;
+ pub mod popover;
+diff --git a/widgets/core/src/modal.rs b/widgets/core/src/modal.rs
+index bff0031e..a55f4e4d 100644
+--- a/widgets/core/src/modal.rs
++++ b/widgets/core/src/modal.rs
+@@ -24,6 +24,7 @@
+     makepad_derive_widget::*,
+     makepad_draw::*,
+     makepad_platform::KeyCode,
++    overlay_motion::OverlayMotion,
+     overlay_place::orphan_sweep_locks,
+     view::*,
+     widget::*,
+@@ -161,6 +162,12 @@ pub struct Modal {
+     /// `fade` instance of its `draw_bg` (a scrim's alpha) or `layer_opacity` (a glass backdrop).
+     #[live]
+     fade_ms: f64,
++    /// How long the whole modal, its content too, takes to fade in and out, in milliseconds; 0
++    /// (the default) leaves it to `fade_ms`.
++    #[live]
++    motion_ms: f64,
++    #[rust]
++    motion: OverlayMotion,
+     /// The backdrop's fade, 0..1, and the way it is moving (1 in, -1 out, 0 at rest).
+     #[rust]
+     fade: f32,
+@@ -324,6 +331,16 @@ fn visit_cancel(&self, visit: &mut dyn FnMut(LiveId, WidgetRef)) -> bool {
+     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+         release_orphaned_scroll_blocks(cx);
+         self.tick_fade(cx, event);
++        match self.motion.tick(cx, event, self.motion_ms) {
++            Some(true) if !self.is_open => {
++                if let Some(draw_list) = &self.draw_list {
++                    draw_list.redraw(cx);
++                }
++                self.draw_bg.redraw(cx);
++            }
++            Some(_) => self.apply_motion(cx),
++            None => {}
++        }
+         if !self.is_open {
+             return;
+         }
+@@ -392,7 +409,8 @@ fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, _walk: Walk) -> DrawSt
+ 
+         // Even an invisible `draw_bg` costs the GPU a full-window pass every frame,
+         // so a closed modal leaves its overlay empty.
+-        if self.is_open || self.closing {
++        let drawn = self.is_open || self.closing || self.motion.is_closing();
++        if drawn {
+             // Our overlay doesn't move with the window body when it pans up to keep a focused
+             // text input above the soft keyboard, so we pan our content up by the same amount.
+             let layout = self.view.layout.with_scroll(dvec2(0.0, cx.keyboard_shift));
+@@ -421,6 +439,9 @@ fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, _walk: Walk) -> DrawSt
+ 
+         cx.end_pass_sized_turtle();
+         self.draw_list.as_mut().unwrap().end(cx);
++        if drawn && self.motion_ms > 0.0 {
++            self.apply_motion(cx);
++        }
+ 
+         // We must re-set the blocked scrolling area, as it might've changed after each draw.
+         if self.is_open {
+@@ -455,6 +476,15 @@ fn drop(&mut self) {
+ }
+ 
+ impl Modal {
++    /// It settles from slightly larger, so the scrim always covers the window, and only fades
++    /// on its way out.
++    fn apply_motion(&self, cx: &mut Cx) {
++        let Some(list) = &self.draw_list else { return };
++        let middle = self.draw_bg.area().rect(cx).center();
++        let scale = if self.is_open { 1.03 } else { 1.0 };
++        self.motion.apply(cx, list, middle, scale, dvec2(0.0, 0.0));
++    }
++
+     fn start_fade_frame(&mut self, cx: &mut Cx) {
+         if self.fade_frame.is_none() {
+             self.fade_last = None;
+@@ -520,6 +550,7 @@ pub fn open(&mut self, cx: &mut Cx) {
+             self.fade = 1.0;
+             self.fade_dir = 0;
+         }
++        self.motion.start(cx, true, self.motion_ms);
+         // Assigning drops any previous scope, which matters because `open()` has no
+         // already-open guard and callers re-open freely.
+         self.cancel_scope = Some(self.begin_cancel_scope(cx));
+@@ -643,6 +674,7 @@ pub fn close(&mut self, cx: &mut Cx) {
+             &mut Scope::empty(),
+         );
+         self.is_open = false;
++        self.motion.start(cx, false, self.motion_ms);
+         if self.fade_ms > 0.0 && self.fade > 0.0 {
+             // drawn on, without taking events, until the backdrop has faded out
+             self.closing = true;
+diff --git a/widgets/core/src/overlay_motion.rs b/widgets/core/src/overlay_motion.rs
+new file mode 100644
+index 00000000..2902e7c8
+--- /dev/null
++++ b/widgets/core/src/overlay_motion.rs
+@@ -0,0 +1,72 @@
++//! The short fade and move of an overlay that opens or closes. Only the uniforms of the overlay's
++//! draw list change from frame to frame: what is in it is not drawn again.
++use crate::makepad_draw::*;
++
++#[derive(Default)]
++pub struct OverlayMotion {
++    /// 0 gone, 1 in place.
++    shown: f64,
++    /// 1 on the way in, -1 on the way out, 0 at rest.
++    way: f64,
++    last: Option<f64>,
++    frame: Option<NextFrame>,
++}
++
++impl OverlayMotion {
++    /// With `ms` 0 the overlay is there, or gone, at once.
++    pub fn start(&mut self, cx: &mut Cx, opening: bool, ms: f64) {
++        if ms <= 0.0 {
++            self.shown = if opening { 1.0 } else { 0.0 };
++            self.way = 0.0;
++            return;
++        }
++        self.way = if opening { 1.0 } else { -1.0 };
++        if self.frame.is_none() {
++            self.last = None;
++            self.frame = Some(cx.new_next_frame());
++        }
++    }
++
++    /// Closed, but still on screen.
++    pub fn is_closing(&self) -> bool {
++        self.way < 0.0
++    }
++
++    /// Takes one step when its frame comes. `Some(true)` is the last one.
++    pub fn tick(&mut self, cx: &mut Cx, event: &Event, ms: f64) -> Option<bool> {
++        let next = self.frame?.is_event(event)?;
++        self.frame = None;
++        if self.way == 0.0 {
++            return None;
++        }
++        // The first frame may come long after the press: it counts as one ordinary frame.
++        let passed = self.last.map_or(1.0 / 60.0, |last| (next.time - last).clamp(0.0, 0.05));
++        self.last = Some(next.time);
++        self.shown = (self.shown + self.way * passed * 1000.0 / ms.max(1.0)).clamp(0.0, 1.0);
++        let done = self.shown == if self.way > 0.0 { 1.0 } else { 0.0 };
++        if done {
++            self.way = 0.0;
++        } else {
++            self.frame = Some(cx.new_next_frame());
++        }
++        Some(done)
++    }
++
++    /// Shows `list` as far as the motion is. Hidden, it is scaled by `scale` around `origin` and
++    /// moved by `slide`.
++    pub fn apply(&self, cx: &mut Cx, list: &DrawList2d, origin: DVec2, scale: f64, slide: DVec2) {
++        // Fast first, then settling.
++        let left = (1.0 - self.shown).powi(3);
++        let size = 1.0 + (scale - 1.0) * left;
++        let mut place = Mat4f::identity();
++        place.v[0] = size as f32;
++        place.v[5] = size as f32;
++        place.v[12] = (origin.x * (1.0 - size) + slide.x * left) as f32;
++        place.v[13] = (origin.y * (1.0 - size) + slide.y * left) as f32;
++        list.set_view_transform(cx, &place);
++        list.set_fade_out(cx, left as f32);
++        if let Some(pass) = cx.draw_lists[list.id()].draw_pass_id {
++            cx.repaint_pass(pass);
++        }
++    }
++}
+diff --git a/widgets/core/src/popover.rs b/widgets/core/src/popover.rs
+index 386fc49b..9a3836bb 100644
+--- a/widgets/core/src/popover.rs
++++ b/widgets/core/src/popover.rs
+@@ -46,6 +46,7 @@
+     event::TouchState,
+     makepad_derive_widget::*,
+     makepad_draw::*,
++    overlay_motion::OverlayMotion,
+     overlay_place::{
+         claim_escape, place_overlay, pointer_on_edge, slide_for_pointer, PlaceAlign, PlaceRequest, Placed,
+         Placement, Pointer, Side,
+@@ -559,6 +560,15 @@ pub struct Popover {
+     /// inside a margin.
+     #[live]
+     pub panel_padding: Inset,
++    /// How long it takes to fade in on open and out on close, in milliseconds; 0 (the default)
++    /// shows and hides it at once.
++    #[live(0.0)]
++    pub motion_ms: f64,
++    #[rust]
++    motion: OverlayMotion,
++    /// The place of the last open, kept while it fades out.
++    #[rust]
++    leaving: Option<Rect>,
+ 
+     /// The `content :=` child, lifted out of the view after every apply.
+     #[rust]
+@@ -740,7 +750,7 @@ fn release_sweep_lock(&mut self, cx: &mut Cx) {
+     /// The rect the content hangs off: the pointer rect while an `open_at`
+     /// lasts, else the anchor's final rect.
+     fn anchor(&self) -> Rect {
+-        self.pointer_anchor.unwrap_or(self.anchor_rect)
++        self.pointer_anchor.or(self.leaving).unwrap_or(self.anchor_rect)
+     }
+ 
+     fn refresh_anchor(&mut self, cx: &Cx) {
+@@ -757,6 +767,16 @@ fn redraw_all(&mut self, cx: &mut Cx) {
+         }
+     }
+ 
++    /// It comes out of the anchor: small and a little nearer to it.
++    fn apply_motion(&self, cx: &mut Cx) {
++        let (Some(list), panel) = (&self.draw_list, self.panel_rect) else { return };
++        let (middle, anchor) = (panel.center(), self.anchor().center());
++        let x = anchor.x.clamp(panel.pos.x, panel.pos.x + panel.size.x);
++        let y = anchor.y.clamp(panel.pos.y, panel.pos.y + panel.size.y);
++        let slide = if middle.y < anchor.y { 4.0 } else { -4.0 };
++        self.motion.apply(cx, list, dvec2(x, y), 0.96, dvec2(0.0, slide));
++    }
++
+     fn stop_timers(&mut self, cx: &mut Cx) {
+         cx.stop_timer(self.open_timer);
+         cx.stop_timer(self.close_timer);
+@@ -791,6 +811,8 @@ fn begin_open(&mut self, cx: &mut Cx, from_press: bool) {
+         self.stop_timers(cx);
+         self.refresh_anchor(cx);
+         self.open = true;
++        self.leaving = None;
++        self.motion.start(cx, true, self.motion_ms);
+         self.focus_before = cx.key_focus();
+         self.is_focus_before_from_user = cx.has_key_focus_from_user(self.focus_before);
+         if self.owns_pointer() {
+@@ -830,7 +852,8 @@ fn close_with(&mut self, cx: &mut Cx, action: PopoverAction) {
+         }
+         self.stop_timers(cx);
+         self.open = false;
+-        self.pointer_anchor = None;
++        self.leaving = self.pointer_anchor.take();
++        self.motion.start(cx, false, self.motion_ms);
+         self.focus_pending = false;
+         if self.owns_pointer() {
+             if !self.lock_pending {
+@@ -1036,7 +1059,8 @@ fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawSte
+                 ..Layout::flow_down()
+             },
+         );
+-        if self.open && !self.content.is_empty() {
++        let drawn = (self.open || self.motion.is_closing()) && !self.content.is_empty();
++        if drawn {
+             // The PROVEN popup idiom: draw the panel as turtle content at the
+             // overlay root, measure it, then SHIFT the whole list into place.
+             // Sizes are honest mid-draw; only positions lie, and the anchor's
+@@ -1115,11 +1139,22 @@ fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawSte
+         }
+         draw_list.end(cx);
+         self.draw_list = Some(draw_list);
+-        self.overlay_shown = self.open && !self.content.is_empty();
++        self.overlay_shown = drawn;
++        if drawn {
++            self.apply_motion(cx);
++        }
+         DrawStep::done()
+     }
+ 
+     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
++        match self.motion.tick(cx, event, self.motion_ms) {
++            Some(true) if !self.open => {
++                self.leaving = None;
++                self.redraw_all(cx);
++            }
++            Some(_) => self.apply_motion(cx),
++            None => {}
++        }
+         if self.open_timer.is_event(event).is_some() {
+             self.open_timer = Timer::empty();
+             self.open(cx);

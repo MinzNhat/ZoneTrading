@@ -1,0 +1,221 @@
+diff --git a/platform/src/os/web/a11y.js b/platform/src/os/web/a11y.js
+--- a/platform/src/os/web/a11y.js
++++ b/platform/src/os/web/a11y.js
+@@ -13,6 +13,8 @@ export class MakepadA11y {
+         this.syncing = false;
+         this.composing = new Set();
+         this.inputState = new WeakMap();
++        this.textPress = new WeakMap();
++        this.graphemes = new Intl.Segmenter(undefined, {granularity: "grapheme"});
+         this.encoder = new TextEncoder();
+         this.decoder = new TextDecoder();
+         this.window = 0;
+@@ -90,7 +92,22 @@ export class MakepadA11y {
+     has(node, state) { return (node.states & this.codec.states[state]) !== 0n; }
+     supports(node, action) { return (node.actions & this.codec.actions[action]) !== 0; }
+     isText(node) { return node && (["text_field", "text_area", "search_field", "password_field"].includes(this.codec.roleNames[node.role]) || this.has(node, "editable")); }
++    hasSemanticText(node) {
++        return this.supports(node, "replace_text") || this.supports(node, "set_value")
++            || this.supports(node, "set_text_selection");
++    }
+     multiline(node) { return this.has(node, "multiline") || this.codec.roleNames[node.role] === "text_area"; }
++    textInteractive(node) {
++        if (this.has(node, "hidden") || this.has(node, "disabled")) return false;
++        // Widgets without semantic text actions (such as CodeView) handle pointer/caret on canvas.
++        if (!this.hasSemanticText(node)) return false;
++        let inModal = false;
++        for (let id = node.id; id !== undefined; id = this.parents.get(id)) {
++            const ancestor = this.nodes.get(id);
++            if (ancestor && this.has(ancestor, "modal")) { inModal = true; break; }
++        }
++        return inModal || ![...this.nodes.values()].some(one => this.has(one, "modal"));
++    }
+     tag(node) {
+         if (this.isText(node)) return this.multiline(node) ? "textarea" : "input";
+         if (this.codec.roles[node.role] === "button") return "button";
+@@ -112,8 +129,27 @@ export class MakepadA11y {
+         if (this.isText(node)) {
+             el.autocomplete = "off";
+             el.spellcheck = false;
++            // Phone keyboards must not reshape what is typed (codes, phrases, symbols).
++            el.setAttribute("autocorrect", "off");
++            el.setAttribute("autocapitalize", "off");
++            if (!this.multiline(node)) el.enterKeyHint = "go";
+             el.style.resize = "none";
+-            el.addEventListener("input", () => this.edit(node.id));
++            el.addEventListener("mousedown", event => {
++                this.textPress.set(el, {x: event.clientX, y: event.clientY,
++                    selectAll: event.button === 0 && document.activeElement !== el && el.value.length > 0});
++            });
++            el.addEventListener("mouseup", event => {
++                const press = this.textPress.get(el);
++                this.textPress.delete(el);
++                if (press?.selectAll && event.detail === 1
++                    && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 4) {
++                    el.select();
++                    this.select(node.id);
++                }
++            });
++            // Words a phone keyboard is still composing reach the app as they are typed, not
++            // only once a space ends them (the input itself is invisible).
++            el.addEventListener("input", () => this.edit(node.id, true));
+             el.addEventListener("compositionstart", () => this.composing.add(node.id));
+             el.addEventListener("compositionend", () => {
+                 this.composing.delete(node.id);
+@@ -194,9 +230,9 @@ export class MakepadA11y {
+             el.disabled = s("disabled");
+             el.placeholder = node.placeholder;
+             attr("aria-multiline", String(this.multiline(node)));
+-            // Canvas pointer input still sets widget focus. Once focused, this is also the IME
+-            // input and owns native selection, clipboard, mobile keyboard and composition.
+-            el.style.pointerEvents = this.focus === node.id ? "auto" : "none";
++            // Let the same native input own the whole click sequence, including its first
++            // focus click. Splitting canvas/DOM clicks loses double/triple-click counts.
++            el.style.pointerEvents = this.textInteractive(node) ? "auto" : "none";
+             if (!previous || previous.value !== node.value || previous.text?.content !== node.text?.content
+                 || previous.text?.selection[0] !== node.text?.selection[0]
+                 || previous.text?.selection[1] !== node.text?.selection[1]) this.syncText(node, el);
+@@ -291,11 +327,13 @@ export class MakepadA11y {
+             const root = this.elements.get(this.root);
+             if (root && root.parentElement !== this.layer) this.layer.appendChild(root);
+             for (const id of position) if (this.nodes.has(id)) this.position(this.nodes.get(id));
+-            if (oldFocus !== this.focus) {
+-                for (const id of [oldFocus, this.focus]) {
+-                    const node = this.nodes.get(id), el = this.elements.get(id);
+-                    if (node && this.isText(node)) el.style.pointerEvents = id === this.focus ? "auto" : "none";
+-                }
++            // An overlay can open without changing the background fields themselves.
++            // Native inputs behind a modal must still respect its pointer boundary.
++            for (const node of this.nodes.values()) {
++                if (!this.isText(node)) continue;
++                const el = this.elements.get(node.id);
++                const pointer = this.textInteractive(node) ? "auto" : "none";
++                if (el && el.style.pointerEvents !== pointer) el.style.pointerEvents = pointer;
+             }
+             if (oldFocus !== this.focus || update.full || this.restoreFocus
+                 || hadDomFocus && document.activeElement !== this.elements.get(this.focus)) {
+@@ -317,6 +355,12 @@ export class MakepadA11y {
+     syncFocus() {
+         if (!this.enabled || !document.hasFocus()) return;
+         const el = this.elements.get(this.focus), node = this.nodes.get(this.focus);
++        if (node && this.isText(node) && !this.hasSemanticText(node)) {
++            this.app.text_area = null;
++            if (this.layer.contains(document.activeElement)) document.activeElement.blur();
++            if (document.activeElement !== this.app.canvas) this.app.canvas.focus({preventScroll: true});
++            return;
++        }
+         this.app.text_area = node && this.isText(node) ? el : null;
+         if (!el && this.layer.contains(document.activeElement)) document.activeElement.blur();
+         if (el && document.activeElement !== el) {
+@@ -369,8 +413,12 @@ export class MakepadA11y {
+         event.stopPropagation();
+         const node = this.nodes.get(id);
+         if (!node || this.has(node, "disabled")) return;
+-        if (event.key === "Tab" || event.isComposing) return;
++        if (event.key === "Tab") return;
+         const text = this.isText(node), modifier = event.ctrlKey || event.metaKey || event.altKey;
++        // Phone keyboards send Enter while still composing a word (key code 229): a single
++        // line field still gets it as Enter, after the word the keyboard was composing.
++        const enter = event.key === "Enter" && text && !this.multiline(node);
++        if (event.isComposing && !enter) return;
+         if (!text && !modifier && ["Enter", " "].includes(event.key)) {
+             event.preventDefault();
+             if (down && !event.repeat) this.activate(id);
+@@ -383,13 +431,16 @@ export class MakepadA11y {
+             return;
+         }
+         // Native inputs own editing; input/select events send semantic edits, never duplicate raw keys.
+-        if (text && event.key !== "Escape" && !(event.key === "Enter" && !this.multiline(node))) return;
++        const navigation = !this.multiline(node)
++            && ["Enter", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(event.key);
++        if (text && this.hasSemanticText(node) && event.key !== "Escape" && !navigation) return;
+         this.rawKey(event, down);
+     }
+ 
+     rawKey(event, down) {
+         if (down) event.preventDefault();
+-        const key = {key_code: event.keyCode, char_code: event.charCode, is_repeat: event.repeat,
++        const code = event.keyCode === 229 && event.key === "Enter" ? 13 : event.keyCode;
++        const key = {key_code: code, char_code: event.charCode, is_repeat: event.repeat,
+             time: event.timeStamp / 1000, modifiers: (event.shiftKey ? 1 : 0) | (event.ctrlKey ? 2 : 0)
+                 | (event.altKey ? 4 : 0) | (event.metaKey ? 8 : 0)};
+         this.app.to_wasm[down ? "ToWasmKeyDown" : "ToWasmKeyUp"]({key});
+@@ -401,16 +452,50 @@ export class MakepadA11y {
+     charOffset(text, offset) {
+         return this.decoder.decode(this.encoder.encode(text).slice(0, offset)).length;
+     }
++    protectedOffset(text, offset) {
++        let count = 0;
++        for (const part of this.graphemes.segment(text)) {
++            // Chromium may report the caret inside a surrogate pair after native
++            // insertion. Snap forward to the complete grapheme, never before it.
++            if (part.index >= offset) break;
++            count++;
++        }
++        return count;
++    }
++    protectedCharOffset(text, offset) {
++        let end = 0, count = 0;
++        for (const part of this.graphemes.segment(text)) {
++            if (count++ >= offset) break;
++            end = part.index + part.segment.length;
++        }
++        return end;
++    }
++    protectedUnit(node) {
++        // Semantic password offsets refer to UTF-8 mask bytes (the SDK uses bullets),
++        // not to the private string's UTF-16 length or its grapheme count.
++        const mask = node?.text?.content ?? node?.value ?? "";
++        return this.encoder.encode(mask[0] || "•").length;
++    }
+     selection(el) {
+-        const a = this.byteOffset(el.value, el.selectionStart), b = this.byteOffset(el.value, el.selectionEnd);
++        const node = this.nodes.get(BigInt(el.dataset.a11yId));
++        const offset = el.type === "password"
++            ? at => this.protectedOffset(el.value, at) * this.protectedUnit(node)
++            : at => this.byteOffset(el.value, at);
++        const a = offset(el.selectionStart), b = offset(el.selectionEnd);
+         return el.selectionDirection === "backward" ? [b, a] : [a, b];
+     }
+     syncText(node, el) {
+         if (this.composing.has(node.id)) return;
+-        const value = node.text?.content ?? node.value;
+-        if (el.value !== value) el.value = value;
++        const content = node.text?.content ?? node.value;
++        const protectedText = this.has(node, "protected");
++        // Protected semantics contains only a mask. It must never become the editable
++        // password. Keep the native input's private value; an empty value explicitly clears it.
++        if ((!protectedText || content === "") && el.value !== content) el.value = content;
++        const value = el.value;
+         if (node.text) {
+-            const [a, b] = node.text.selection.map(offset => this.charOffset(value, offset));
++            const [a, b] = node.text.selection.map(offset => protectedText
++                ? this.protectedCharOffset(value, Math.floor(offset / this.protectedUnit(node)))
++                : this.charOffset(value, offset));
+             if (el.selectionStart !== Math.min(a, b) || el.selectionEnd !== Math.max(a, b)
+                 || (a !== b && el.selectionDirection !== (a > b ? "backward" : "forward"))) {
+                 el.setSelectionRange(Math.min(a, b), Math.max(a, b), a > b ? "backward" : "forward");
+@@ -418,8 +503,8 @@ export class MakepadA11y {
+         }
+         this.inputState.set(el, {value, selection: this.selection(el)});
+     }
+-    edit(id) {
+-        if (this.syncing || this.composing.has(id)) return;
++    edit(id, live = false) {
++        if (this.syncing || (!live && this.composing.has(id))) return;
+         const node = this.nodes.get(id), el = this.elements.get(id);
+         if (!node || this.has(node, "read_only")) return;
+         const old = this.inputState.get(el)?.value ?? node.text?.content ?? node.value;
+@@ -429,7 +514,11 @@ export class MakepadA11y {
+         // Keep only the latest submitted edit, so that event cannot send the same edit twice.
+         this.inputState.set(el, {value: el.value, selection: [start, end]});
+         // Send both operations in one pump so a redraw cannot overwrite the browser's new caret.
+-        if (this.supports(node, "replace_text")) {
++        if (this.has(node, "protected")) {
++            // Replacing the whole private value avoids diffing real characters against
++            // redacted semantics, including Unicode passwords and browser autofill.
++            this.act(id, "set_value", {tag: 2, text: el.value}, false);
++        } else if (this.supports(node, "replace_text")) {
+             let a = 0, b = old.length, c = el.value.length;
+             while (a < b && a < c && old[a] === el.value[a]) a++;
+             // Do not split a surrogate pair when a single astral character changes.

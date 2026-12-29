@@ -1,0 +1,21 @@
+{
+  "eventType": "TradingSnapshot",
+  "asOf": 1700000000000,
+  "mode": "paper",
+  "liveAllowed": false,
+  "account": {
+    "login": 1,
+    "server": "ZoneTrading Paper",
+    "company": "ZoneTrading",
+    "brokerLogoUrl": null,
+    "tradeMode": 0,
+    "currency": "USD",
+    "balance": 100000.0,
+    "equity": 100000.0,
+    "margin": 0,
+    "freeMargin": 100000.0,
+    "tradingAllowed": true
+  },
+  "positions": [],
+  "orders": []
+}

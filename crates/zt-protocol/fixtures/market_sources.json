@@ -1,0 +1,72 @@
+[
+  {
+    "id": "mt5",
+    "label": "MetaTrader 5",
+    "status": "available",
+    "capabilities": {
+      "hasVolume": true,
+      "volumeKind": "tick",
+      "hasBidAsk": true,
+      "hasTicks": true,
+      "hasDepth": true,
+      "hasFootprint": true,
+      "tradingSupported": true,
+      "paperSupported": true,
+      "timeframes": [
+        "10m",
+        "12h",
+        "12m",
+        "15m",
+        "15s",
+        "1d",
+        "1h",
+        "1m",
+        "1s",
+        "1w",
+        "20m",
+        "2h",
+        "2m",
+        "30m",
+        "30s",
+        "3h",
+        "3m",
+        "4h",
+        "4m",
+        "5m",
+        "5s",
+        "6h",
+        "6m",
+        "8h"
+      ]
+    }
+  },
+  {
+    "id": "vn-stock",
+    "label": "VN Stocks",
+    "status": "available",
+    "capabilities": {
+      "hasVolume": true,
+      "volumeKind": "real",
+      "hasBidAsk": false,
+      "hasTicks": false,
+      "hasDepth": false,
+      "hasFootprint": false,
+      "tradingSupported": false,
+      "paperSupported": false,
+      "timeframes": [
+        "10m",
+        "15m",
+        "1d",
+        "1h",
+        "1m",
+        "1w",
+        "2h",
+        "2m",
+        "30m",
+        "3m",
+        "4h",
+        "5m"
+      ]
+    }
+  }
+]

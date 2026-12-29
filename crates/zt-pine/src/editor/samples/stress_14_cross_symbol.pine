@@ -1,0 +1,42 @@
+//@version=6
+indicator("Stress 14 · Other symbols & intervals", overlay = false)
+// Another symbol at this interval, its ratio and correlation with the chart.
+other = input.symbol("XAGUSD", "Compare with")
+otherClose = request.security(other, "", close)
+ratio = otherClose > 0 ? close / otherClose : na
+corr = ta.correlation(close, otherClose, 50)
+plot(corr, "Correlation 50", color = color.new(#42a5f5, 0), linewidth = 2)
+hline(0.0, "Zero", color = color.gray, linestyle = hline.style_dashed)
+hline(0.8, "Strong", color = color.new(color.green, 50))
+hline(-0.8, "Inverse", color = color.new(color.red, 50))
+// The chart's own symbol at higher intervals: yesterday's close and the week's range.
+[dHigh, dLow, dClose] = request.security(syminfo.tickerid, "D", [high[1], low[1], close[1]], lookahead = barmerge.lookahead_on)
+wRange = request.security(syminfo.tickerid, "W", high - low)
+// Each chart bar's finer bars, to count those that closed up.
+ups = request.security_lower_tf(syminfo.tickerid, "1", close > open)
+
+var int counted = 0
+if array.size(ups) > 0
+    counted := 0
+    for one in ups
+        counted += one ? 1 : 0
+plot(array.size(ups) > 0 ? counted / array.size(ups) * 2 - 1 : na, "Up share (1m)", color = color.new(#ab47bc, 20), style = plot.style_columns)
+// Money: what one EUR is in USD.
+eurUsd = request.currency_rate("EUR", "USD")
+// A gap mark when a new day's level is seen.
+newDay = not na(request.security(syminfo.tickerid, "D", close, barmerge.gaps_on))
+plotshape(newDay, "New day", shape.circle, location.bottom, color.new(color.orange, 0), size = size.tiny)
+var table board = table.new(position.top_right, 2, 6, bgcolor = color.new(color.black, 70), border_width = 1)
+if barstate.islast
+    table.cell(board, 0, 0, "Other symbol", text_color = color.white)
+    table.cell(board, 1, 0, other, text_color = color.white)
+    table.cell(board, 0, 1, "Ratio", text_color = color.white)
+    table.cell(board, 1, 1, na(ratio) ? "waiting" : str.tostring(ratio, "#.####"), text_color = color.white)
+    table.cell(board, 0, 2, "Yesterday H / L / C", text_color = color.white)
+    table.cell(board, 1, 2, str.tostring(dHigh, format.mintick) + " / " + str.tostring(dLow, format.mintick) + " / " + str.tostring(dClose, format.mintick), text_color = color.white)
+    table.cell(board, 0, 3, "Week range", text_color = color.white)
+    table.cell(board, 1, 3, str.tostring(wRange, format.mintick), text_color = color.white)
+    table.cell(board, 0, 4, "EUR in USD", text_color = color.white)
+    table.cell(board, 1, 4, na(eurUsd) ? "no pair" : str.tostring(eurUsd, "#.#####"), text_color = color.white)
+    table.cell(board, 0, 5, "1m bars in this bar", text_color = color.white)
+    table.cell(board, 1, 5, str.tostring(array.size(ups)), text_color = color.white)

@@ -1,0 +1,14 @@
+diff --git a/platform/hal/src/backend/windows/win32/window.rs b/platform/hal/src/backend/windows/win32/window.rs
+index 5ff1a286..cd6a42d0 100644
+--- a/platform/hal/src/backend/windows/win32/window.rs
++++ b/platform/hal/src/backend/windows/win32/window.rs
+@@ -245,6 +245,9 @@ pub(super) fn start(s: &'static Shared) -> Result<(), String> {
+             lpfnWndProc: Some(window_proc),
+             hInstance: HINSTANCE(instance.0),
+             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
++            // The program's own icon (resource 1) for the title bar and the taskbar, if it has one.
++            hIcon: LoadIconW(Some(HINSTANCE(instance.0)), PCWSTR(1 as *const u16)).unwrap_or_default(),
++            hIconSm: LoadIconW(Some(HINSTANCE(instance.0)), PCWSTR(1 as *const u16)).unwrap_or_default(),
+             lpszClassName: PCWSTR(class.as_ptr()),
+             ..Default::default()
+         };

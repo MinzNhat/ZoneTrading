@@ -1,0 +1,439 @@
+diff --git a/platform/hal/src/backend/android/jni.rs b/platform/hal/src/backend/android/jni.rs
+--- a/platform/hal/src/backend/android/jni.rs
++++ b/platform/hal/src/backend/android/jni.rs
+@@ -3,7 +3,41 @@
+ use super::{shell::{lock, AndroidParams, Shared}, state::{self, Pointer}, surface::Window};
+ use crate::{backend::exec::OsCmd, buffers::Wire, clipboard::ClipboardData, clock_ns, input, lifecycle};
+ use makepad_jni_sys::{registration as reg, *};
+-use std::{ffi::{c_long, c_void, CStr}, sync::{atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}, Mutex, OnceLock}, time::Duration};
++use std::{ffi::{c_long, c_void, CStr}, sync::{atomic::{AtomicU32, AtomicI32, AtomicBool, AtomicU64, AtomicUsize, Ordering}, Mutex, OnceLock}, time::Duration};
++
++static HELD_MODIFIERS: AtomicU32 = AtomicU32::new(0);
++static HELD_MODIFIER_KEYS: AtomicU32 = AtomicU32::new(0);
++static TOUCH_MODIFIERS: AtomicU32 = AtomicU32::new(0);
++pub fn touch_modifiers() -> u32 { TOUCH_MODIFIERS.load(Ordering::Acquire) }
++fn keyboard_modifiers(code: i32, meta: i32, down: bool) -> u32 {
++    let (bit, family) = match code {
++        59 => (1, input::MOD_SHIFT),60 => (2,input::MOD_SHIFT),
++        113 => (4,input::MOD_CONTROL),114 => (8,input::MOD_CONTROL),
++        57 => (16,input::MOD_ALT),58 => (32,input::MOD_ALT),
++        117 => (64,input::MOD_LOGO),118 => (128,input::MOD_LOGO), _ => (0,0),
++    };
++    if bit != 0 {
++        if down {HELD_MODIFIER_KEYS.fetch_or(bit,Ordering::AcqRel);} else {HELD_MODIFIER_KEYS.fetch_and(!bit,Ordering::AcqRel);}
++    }
++    let held = HELD_MODIFIER_KEYS.load(Ordering::Acquire);
++    let tracked = u32::from(held&3!=0)*input::MOD_SHIFT | u32::from(held&12!=0)*input::MOD_CONTROL | u32::from(held&48!=0)*input::MOD_ALT | u32::from(held&192!=0)*input::MOD_LOGO;
++    let result = (mods(meta) & if !down { !family } else {u32::MAX}) | tracked;
++    HELD_MODIFIERS.store(result,Ordering::Release);
++    TOUCH_MODIFIERS.store(result,Ordering::Release);
++    result
++}
++
++static POINTER_CURSOR: AtomicI32 = AtomicI32::new(-1);
++
++pub(super) fn set_pointer_cursor(cursor: u32) -> bool {
++    let kind = cursor as i32;
++    if POINTER_CURSOR.load(Ordering::Acquire) == kind { return true; }
++    let ok = with_activity(|env, activity| unsafe {
++        void(env, activity, c"setPointerCursor", c"(I)V", &[jvalue { i: kind }])
++    }).unwrap_or(false);
++    if ok { POINTER_CURSOR.store(kind, Ordering::Release); }
++    ok
++}
+ 
+ static ACTIVITY: Mutex<usize> = Mutex::new(0);
+ static VM: AtomicUsize = AtomicUsize::new(0);
+@@ -216,6 +250,8 @@
+ /// sets it before the first Activity exists.
+ pub(super) static ACTIVITY_READY: std::sync::OnceLock<unsafe fn(jobject)> = std::sync::OnceLock::new();
+ unsafe extern "system" fn create(env: *mut JNIEnv, _: jclass, activity: jobject) {
++    POINTER_CURSOR.store(-1, Ordering::Release);
++    HELD_MODIFIERS.store(0,Ordering::Release); HELD_MODIFIER_KEYS.store(0,Ordering::Release); TOUCH_MODIFIERS.store(0,Ordering::Release);
+     let mut vm = std::ptr::null_mut();
+     ((**env).GetJavaVM.unwrap())(env, &mut vm);
+     VM.store(vm as usize, Ordering::Release);
+@@ -259,6 +295,7 @@
+     emit_lifecycle(lifecycle::DESTROYED);
+ }
+ unsafe extern "system" fn focus(_: *mut JNIEnv, _: jclass, on: jboolean) {
++    if on==0 {HELD_MODIFIERS.store(0,Ordering::Release);HELD_MODIFIER_KEYS.store(0,Ordering::Release);TOUCH_MODIFIERS.store(0,Ordering::Release);}
+     // the XR session's state is the focus of an immersive app
+     if super::xr::active() { return; }
+     lock(&Shared::global().state).focused = on != 0;
+@@ -333,6 +370,12 @@
+ 
+ unsafe fn motion(env: *mut JNIEnv, event: jobject, history: Option<i32>, time: u64) {
+     boost_frame_rate();
++    let meta = int(env,event,c"getMetaState",c"()I",&[]);
++    // Only modifier keys that are really held join the event's own meta state: the meta of the
++    // last key (a soft keyboard sends Shift with every capital letter) must not stick to pointers.
++    let held = HELD_MODIFIER_KEYS.load(Ordering::Acquire);
++    let keys = u32::from(held&3!=0)*input::MOD_SHIFT | u32::from(held&12!=0)*input::MOD_CONTROL | u32::from(held&48!=0)*input::MOD_ALT | u32::from(held&192!=0)*input::MOD_LOGO;
++    TOUCH_MODIFIERS.store(mods(meta)|keys,Ordering::Release);
+     let action = if history.is_some() { 2 } else { int(env, event, c"getActionMasked", c"()I", &[]) };
+     let index = int(env, event, c"getActionIndex", c"()I", &[]) as usize;
+     let count = int(env, event, c"getPointerCount", c"()I", &[]).max(0);
+@@ -366,6 +409,46 @@
+ }
+ unsafe extern "system" fn touch_nanos(env: *mut JNIEnv, _: jclass, event: jobject, time: jlong) { motion(env, event, None, time as u64); }
+ unsafe extern "system" fn touch_history(env: *mut JNIEnv, _: jclass, event: jobject, history: jint, time: jlong) { motion(env, event, Some(history), time as u64); }
++unsafe extern "system" fn mouse_button(_: *mut JNIEnv, _: jclass, x: jfloat, y: jfloat, button: jint, down: jboolean, meta: jint) {
++    if !matches!(button, 1 | 2 | 4) { return; }
++    boost_frame_rate();
++    let dpi = Shared::global().dpi() as f64;
++    let (lx, ly) = (x as f64 / dpi, y as f64 / dpi);
++    let m = mods(meta) | held_keys();
++    Shared::global().emit(clock_ns(), |q, id| {
++        if down != 0 { q.mouse_down(id, lx, ly, button as u32, m); }
++        else { q.mouse_up(id, lx, ly, button as u32, m); }
++    });
++}
++unsafe extern "system" fn mouse_hover(_: *mut JNIEnv, _: jclass, x: jfloat, y: jfloat, meta: jint, exit: jboolean) {
++    boost_frame_rate();
++    let dpi = Shared::global().dpi() as f64;
++    let (lx, ly) = (x as f64 / dpi, y as f64 / dpi);
++    let m = mods(meta) | held_keys();
++    Shared::global().emit(clock_ns(), |q, id| {
++        if exit != 0 {
++            q.mouse_leave(id, lx, ly);
++        } else {
++            q.mouse_move(id, lx, ly, 0., 0., m);
++        }
++    });
++}
++unsafe extern "system" fn mouse_scroll(_: *mut JNIEnv, _: jclass, x: jfloat, y: jfloat, dx: jfloat, dy: jfloat, meta: jint) {
++    boost_frame_rate();
++    let dpi = Shared::global().dpi() as f64;
++    let (lx, ly) = (x as f64 / dpi, y as f64 / dpi);
++    let m = mods(meta) | held_keys();
++    Shared::global().emit(clock_ns(), |q, id| {
++        q.scroll(id, lx, ly, dx as f64, dy as f64, m, false, crate::input::scroll::NONE);
++    });
++}
++/// The modifier keys really held now. A mouse's own meta state says the rest: the meta of the
++/// last key (a soft keyboard sends Shift with every capital letter) must not stick to it, or a
++/// press on the chart after typing a capital became Shift+drag.
++fn held_keys() -> u32 {
++    let held = HELD_MODIFIER_KEYS.load(Ordering::Acquire);
++    u32::from(held&3!=0)*input::MOD_SHIFT | u32::from(held&12!=0)*input::MOD_CONTROL | u32::from(held&48!=0)*input::MOD_ALT | u32::from(held&192!=0)*input::MOD_LOGO
++}
+ unsafe extern "system" fn long_click(_: *mut JNIEnv, _: jclass, x: jfloat, y: jfloat, pointer: jint, time: jlong) {
+     boost_frame_rate();
+     let dpi = Shared::global().dpi() as f64;
+@@ -380,7 +456,7 @@
+     key.to_index()
+ }
+ unsafe extern "system" fn key_down(_: *mut JNIEnv, _: jclass, code: jint, meta: jint, repeat: jboolean) { boost_frame_rate();
+-    let (code, mods) = (key(code), mods(meta));
++    let (code, mods) = (key(code), keyboard_modifiers(code, meta, true));
+     // the paste chord brings the clipboard's text, ahead of the key (as AppKit's shell does)
+     let paste = if mods & input::MOD_CONTROL != 0 && code == makepad_key_code::KeyCode::KeyV.to_index() {
+         with_activity(|env, activity| {
+@@ -396,7 +472,7 @@
+         q.key_down(id, code, repeat != 0, mods);
+     });
+ }
+-unsafe extern "system" fn key_up(_: *mut JNIEnv, _: jclass, code: jint, meta: jint) { boost_frame_rate(); Shared::global().emit(clock_ns(), |q, id| q.key_up(id, key(code), mods(meta))); }
++unsafe extern "system" fn key_up(_: *mut JNIEnv, _: jclass, code: jint, meta: jint) { boost_frame_rate(); Shared::global().emit(clock_ns(), |q, id| q.key_up(id, key(code), keyboard_modifiers(code,meta,false))); }
+ unsafe extern "system" fn back(_: *mut JNIEnv, _: jclass) { boost_frame_rate(); Shared::global().emit(clock_ns(), |q, id| q.back_pressed(id)); }
+ /// `x`, `y` are surface pixels (NaN for the back button), `time` the uptime in milliseconds.
+ unsafe extern "system" fn back_gesture(_: *mut JNIEnv, _: jclass, state: jint, x: jfloat, y: jfloat, progress: jfloat, edge: jint, time: jlong) { boost_frame_rate();
+@@ -795,6 +871,9 @@
+         ("surfaceOnTouch", "(Landroid/view/MotionEvent;)V", touch as *mut c_void),
+         ("surfaceOnTouchNanos", "(Landroid/view/MotionEvent;J)V", touch_nanos as *mut c_void),
+         ("surfaceOnTouchHistory", "(Landroid/view/MotionEvent;IJ)V", touch_history as *mut c_void),
++        ("surfaceOnMouseButton", "(FFIZI)V", mouse_button as *mut c_void),
++        ("surfaceOnMouseHover", "(FFIZ)V", mouse_hover as *mut c_void),
++        ("surfaceOnMouseScroll", "(FFFFI)V", mouse_scroll as *mut c_void),
+         ("surfaceOnLongClick", "(FFIJ)V", long_click as *mut c_void),
+         ("surfaceOnKeyDown", "(IIZ)V", key_down as *mut c_void),
+         ("surfaceOnKeyUp", "(II)V", key_up as *mut c_void),
+diff --git a/platform/hal/src/backend/android/shell.rs b/platform/hal/src/backend/android/shell.rs
+--- a/platform/hal/src/backend/android/shell.rs
++++ b/platform/hal/src/backend/android/shell.rs
+@@ -195,6 +195,7 @@
+             // they sit at the asking window's points, so only the Activity's own window places them (a hide always goes)
+             OsCmd::SelectionHandles { id, op: action, start, end } if action == selection_handles::HIDE || lock(&Shared::global().state).recipient == Some((sid, id)) => jni::selection_handles(action, start, end),
+             OsCmd::ClipboardActions { id, show, area, selection } if !show || lock(&Shared::global().state).recipient == Some((sid, id)) => jni::clipboard_actions(show, area, selection),
++            OsCmd::Cursor { id, cursor } if lock(&Shared::global().state).recipient == Some((sid, id)) => jni::set_pointer_cursor(cursor),
+             OsCmd::BackUnhandled => jni::back_unhandled(),
+             OsCmd::NativeAppearance { value } => jni::set_native_appearance(value),
+             OsCmd::MobileUi { op: mobile_ui::STATUS_BAR_DARK_ICONS, value } => jni::set_system_bar_appearance(value != 0),
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
+--- a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java
+@@ -58,6 +58,7 @@
+ import android.view.KeyEvent;
+ import android.view.MotionEvent;
+ import android.view.PixelCopy;
++import android.view.PointerIcon;
+ import android.view.Surface;
+ import android.view.SurfaceHolder;
+ import android.view.SurfaceView;
+@@ -223,7 +224,7 @@
+     // This must reflect the *target* (settled) IME visibility, not the
+     // per-frame animated inset. During a show animation onProgress() delivers
+     // insets whose IME height ramps up from 0, and at height 0 those animated
+-    // insets report isVisible(ime)==false — treating that first frame as
++    // insets report isVisible(ime)==false â€” treating that first frame as
+     // "closed" makes showing the keyboard look like an instant dismissal (and
+     // the native side then actually hides it). getRootWindowInsets() reflects
+     // the requested IME visibility and stays stable for the whole animation,
+@@ -322,8 +323,8 @@
+     // / API 35, where targetSdk-35 edge-to-edge enforcement does not apply),
+     // the framework already lays our content out *inside* the system bars, so
+     // the surface does not overlap them at all. Reporting the raw window-edge
+-    // insets there would pad the content twice — once by the OS, once by
+-    // Makepad — leaving an oversized gap. To stay correct in both regimes we
++    // insets there would pad the content twice â€” once by the OS, once by
++    // Makepad â€” leaving an oversized gap. To stay correct in both regimes we
+     // report only the part of each bar band that actually overlaps the
+     // surface's on-screen rectangle (the same overlap approach used for the
+     // IME inset). Edge-to-edge: overlap == full bar size. Content inside the
+@@ -424,7 +425,101 @@
+ 
+     @Override
+     public boolean dispatchHoverEvent(MotionEvent event) {
+-        return a11yProvider.dispatchHoverEvent(event) || super.dispatchHoverEvent(event);
++        if (a11yProvider != null && a11yProvider.dispatchHoverEvent(event)) {
++            return true;
++        }
++        int action = event.getActionMasked();
++        if (action == MotionEvent.ACTION_HOVER_MOVE
++                || action == MotionEvent.ACTION_HOVER_ENTER
++                || action == MotionEvent.ACTION_HOVER_EXIT) {
++            mouseX = event.getX(); mouseY = event.getY();
++            MakepadNative.surfaceOnMouseHover(
++                    event.getX(),
++                    event.getY(),
++                    event.getMetaState(),
++                    action == MotionEvent.ACTION_HOVER_EXIT);
++            return true;
++        }
++        return super.dispatchHoverEvent(event);
++    }
++
++    @Override
++    public boolean dispatchKeyEventPreIme(KeyEvent event) {
++        if (mouseBackKey(event)) return true;
++        InputDevice device = event.getDevice();
++        // Physical Escape/shortcuts must reach the app before the soft IME consumes them.
++        // Returning true here prevents the later dispatch path from sending them twice.
++        if (device != null && !device.isVirtual() && !event.isSystem()
++                && event.isFromSource(InputDevice.SOURCE_KEYBOARD)) {
++            return onKey(this, event.getKeyCode(), event);
++        }
++        return super.dispatchKeyEventPreIme(event);
++    }
++
++    private int mouseButtons = 0;
++    private float mouseX = 0.0f, mouseY = 0.0f;
++
++    private static boolean isMouse(MotionEvent event) {
++        return event.isFromSource(InputDevice.SOURCE_MOUSE)
++            || (event.getPointerCount() > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE);
++    }
++
++    private void updateMouseButtons(int next, int metaState) {
++        int changed = mouseButtons ^ next;
++        for (int button = 1; button <= 4; button <<= 1) {
++            if ((changed & button) != 0) {
++                MakepadNative.surfaceOnMouseButton(mouseX, mouseY, button, (next & button) != 0, metaState);
++            }
++        }
++        mouseButtons = next;
++    }
++
++    void releaseMouseButtons() { updateMouseButtons(0, 0); }
++
++    boolean mouseBackKey(KeyEvent event) {
++        if (event.getKeyCode() != KeyEvent.KEYCODE_BACK || !event.isFromSource(InputDevice.SOURCE_MOUSE)) return false;
++        if (event.getAction() == KeyEvent.ACTION_DOWN) updateMouseButtons(mouseButtons | 2, event.getMetaState());
++        else if (event.getAction() == KeyEvent.ACTION_UP) updateMouseButtons(mouseButtons & ~2, event.getMetaState());
++        return true;
++    }
++
++    private boolean handleMouseEvent(MotionEvent event) {
++        if (!isMouse(event)) return false;
++        mouseX = event.getX(); mouseY = event.getY();
++        int action = event.getActionMasked();
++        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP
++                && action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_CANCEL
++                && action != MotionEvent.ACTION_BUTTON_PRESS && action != MotionEvent.ACTION_BUTTON_RELEASE) return false;
++        int next = event.getButtonState() & 7;
++        if (Build.VERSION.SDK_INT >= 23) {
++            int button = event.getActionButton() & 7;
++            if (action == MotionEvent.ACTION_BUTTON_PRESS) next |= button;
++            if (action == MotionEvent.ACTION_BUTTON_RELEASE) next &= ~button;
++        }
++        if (action == MotionEvent.ACTION_DOWN && next == 0) next = MotionEvent.BUTTON_PRIMARY;
++        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) next = 0;
++        updateMouseButtons(next, event.getMetaState());
++        MakepadNative.surfaceOnMouseHover(mouseX, mouseY, event.getMetaState(), false);
++        return true;
++    }
++
++    @Override
++    public boolean onGenericMotionEvent(MotionEvent event) {
++        if (handleMouseEvent(event)) return true;
++        if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
++            float vscroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
++            float hscroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL);
++            if (vscroll != 0.0f || hscroll != 0.0f) {
++                MakepadNative.surfaceOnMouseScroll(
++                        event.getX(),
++                        event.getY(),
++                        hscroll * 60.0f,
++                        -vscroll * 60.0f,
++                        event.getMetaState());
++                return true;
++            }
++        }
++        return super.onGenericMotionEvent(event);
+     }
+ 
+     MakepadA11yProvider a11y() { return a11yProvider; }
+@@ -577,6 +672,7 @@
+ 
+     @Override
+     public boolean onTouch(View view, MotionEvent event) {
++        if (handleMouseEvent(event)) return true;
+         // By default, we return false so that `onLongClick` will trigger.
+         boolean retval = false;
+ 
+@@ -711,7 +807,7 @@
+         // A key types as it goes down (and again as it repeats), as an IME types the keys it
+         // takes: an IME passes on only the up of a key it typed, so typing on the up typed such
+         // a key twice. A key pressed with Ctrl or Meta is a shortcut and types nothing.
+-        boolean shortcut = (event.getMetaState() & (KeyEvent.META_CTRL_ON | KeyEvent.META_META_ON)) != 0;
++        boolean shortcut = (event.getMetaState() & (KeyEvent.META_CTRL_ON | KeyEvent.META_ALT_ON | KeyEvent.META_META_ON)) != 0;
+         if (!shortcut && (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_MULTIPLE)) {
+             int character = event.getUnicodeChar();
+             if (character != 0) {
+@@ -1156,7 +1252,7 @@
+         MakepadImeInsets.report(v, insets, "onApplyWindowInsets");
+ 
+         // Safe-area (system-bar + display-cutout) insets. Also reported from
+-        // MakepadSurface.onGlobalLayout as a cold-start fallback — see
++        // MakepadSurface.onGlobalLayout as a cold-start fallback â€” see
+         // MakepadSystemInsets.report.
+         MakepadSystemInsets.report(v, insets);
+ 
+@@ -1326,6 +1422,48 @@
+         });
+     }
+ 
++    // HAL cursor kinds (platform/hal/src/types.rs). Apply on the Android UI thread.
++    public void setPointerCursor(final int cursorKind) {
++        if (Build.VERSION.SDK_INT < 24) return;
++        runOnUiThread(() -> {
++            if (view == null) return;
++            int icon;
++            switch (cursorKind) {
++                case 0: icon = PointerIcon.TYPE_NULL; break;
++                case 2: icon = PointerIcon.TYPE_CROSSHAIR; break;
++                case 3: icon = PointerIcon.TYPE_HAND; break;
++                case 5: icon = PointerIcon.TYPE_ALL_SCROLL; break;
++                case 6: icon = PointerIcon.TYPE_TEXT; break;
++                case 7: icon = PointerIcon.TYPE_WAIT; break;
++                case 8: icon = PointerIcon.TYPE_HELP; break;
++                case 9: icon = PointerIcon.TYPE_NO_DROP; break;
++                case 10: icon = PointerIcon.TYPE_GRAB; break;
++                case 11: icon = PointerIcon.TYPE_GRABBING; break;
++                case 12: case 16: case 20: case 25: icon = PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW; break;
++                case 14: case 18: case 22: case 24: icon = PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW; break;
++                case 13: case 17: case 21: icon = PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW; break;
++                case 15: case 19: case 23: icon = PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW; break;
++                default: icon = PointerIcon.TYPE_ARROW; break;
++            }
++            view.setPointerIcon(PointerIcon.getSystemIcon(this, icon));
++        });
++    }
++
++    @Override
++    public boolean dispatchKeyEvent(KeyEvent event) {
++        if (view != null) {
++            if (view.mouseBackKey(event)) return true;
++            InputDevice device = event.getDevice();
++            // Consume physical keys before an IME can swallow shortcuts or generate duplicate text.
++            // Software keyboards retain their InputConnection composition path.
++            if (device != null && !device.isVirtual() && !event.isSystem()
++                    && event.isFromSource(InputDevice.SOURCE_KEYBOARD)) {
++                return view.onKey(view, event.getKeyCode(), event);
++            }
++        }
++        return super.dispatchKeyEvent(event);
++    }
++
+     public String a11ySelfCheck() {
+         if (Looper.myLooper() == Looper.getMainLooper()) {
+             return view == null ? "error: no Android surface" : view.a11y().selfCheck();
+@@ -1387,7 +1525,7 @@
+     static Handler mWebSocketsHandler;
+     static HashMap<Long, MakepadWebSocket> mActiveWebsockets = new HashMap<>();
+     static HashMap<Long, MakepadWebSocketReader> mActiveWebsocketsReaders = new HashMap<>();
+-    static HashMap<Long, MakepadSocketStream> mActiveSocketStreams = new HashMap<>();
++    static java.util.concurrent.ConcurrentHashMap<Long, MakepadSocketStream> mActiveSocketStreams = new java.util.concurrent.ConcurrentHashMap<>();
+     private boolean mIsSwitchingActivity = false;
+     // The newest instance, which the app runs in. An older one that's still closing (a launch
+     // came while Back closed it) tells the app nothing more, so the app goes on in the new one.
+@@ -2057,6 +2195,7 @@
+ 
+     @Override
+     public void onWindowFocusChanged(boolean hasFocus) {
++        if (!hasFocus && view != null) view.releaseMouseButtons();
+         super.onWindowFocusChanged(hasFocus);
+         if (sCurrent == this) {
+             MakepadNative.activityOnWindowFocusChanged(hasFocus);
+@@ -3021,7 +3160,7 @@
+                     // focus and is "served" by the InputMethodManager. The
+                     // SurfaceView can end up not focused (window-focus churn,
+                     // surface re-creation, returning from another activity,
+-                    // etc.); after that, showSoftInput() is silently ignored —
++                    // etc.); after that, showSoftInput() is silently ignored â€”
+                     // logcat shows "Ignoring showSoftInput() as view=... is
+                     // not served". Re-focus the SurfaceView before every show
+                     // so it becomes the served editor. This is the canonical
+diff --git a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadNative.java b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadNative.java
+--- a/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadNative.java
++++ b/tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadNative.java
+@@ -43,6 +43,9 @@
+     // event itself, each with its time in nanoseconds (uptime clock).
+     public static native void surfaceOnTouchHistory(MotionEvent event, int historyIndex, long timeNanos);
+     public static native void surfaceOnTouchNanos(MotionEvent event, long timeNanos);
++    public static native void surfaceOnMouseButton(float x, float y, int button, boolean down, int meta_state);
++    public static native void surfaceOnMouseHover(float x, float y, int meta_state, boolean exit);
++    public static native void surfaceOnMouseScroll(float x, float y, float dx, float dy, int meta_state);
+     public native static void surfaceOnSurfaceChanged(Surface surface, int width, int height);
+     public native static void surfaceOnKeyDown(int keycode, int meta_state, boolean is_repeat);
+     public native static void surfaceOnKeyUp(int keycode, int meta_state);
+diff --git a/platform/src/event/hal_intake.rs b/platform/src/event/hal_intake.rs
+--- a/platform/src/event/hal_intake.rs
++++ b/platform/src/event/hal_intake.rs
+@@ -371,7 +371,13 @@
+                         }
+                     })
+                     .collect();
+-                self.touch_update(TouchUpdateEvent { time, window_id, modifiers: Default::default(), touches });
++                let modifiers = self.keyboard.held_modifiers();
++                #[cfg(target_os = "android")]
++                let modifiers = {
++                    let pointer = key_modifiers(makepad_hal::android::touch_modifiers());
++                    KeyModifiers { shift:modifiers.shift||pointer.shift,control:modifiers.control||pointer.control,alt:modifiers.alt||pointer.alt,logo:modifiers.logo||pointer.logo }
++                };
++                self.touch_update(TouchUpdateEvent { time, window_id, modifiers, touches });
+             }
+ 
+             HalEvent::TouchCancel { window, count, touches } => {
+diff --git a/platform/hal/src/lib.rs b/platform/hal/src/lib.rs
+--- a/platform/hal/src/lib.rs
++++ b/platform/hal/src/lib.rs
+@@ -24,6 +24,7 @@
+ /// The Android backend's items the platform crate and the Android host use.
+ #[cfg(target_os = "android")]
+ pub mod android {
++    pub use crate::backend::android::jni::touch_modifiers;
+     pub use crate::backend::android::{
+         assets, inject, media::AUDIO_BLOCK_FRAMES, performance_hint::PerformanceHint, register_natives, socket, standalone,
+         system_property,

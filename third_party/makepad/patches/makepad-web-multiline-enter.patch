@@ -1,0 +1,27 @@
+diff --git a/platform/src/os/web/a11y.js b/platform/src/os/web/a11y.js
+index d23a2e5..69a0807 100644
+--- a/platform/src/os/web/a11y.js
++++ b/platform/src/os/web/a11y.js
+@@ -215,8 +215,20 @@ export class MakepadA11y {
+                 this.activate(node.id);
+             }
+         });
+-        el.addEventListener("keydown", event => this.key(node.id, event, true));
+-        el.addEventListener("keyup", event => this.key(node.id, event, false));
++        // A multiline field's plain Enter goes to the app, which knows whether it sends or
++        // breaks the line (chat inputs send); Shift+Enter still breaks it natively.
++        const enter = (event, down) => {
++            const field = this.nodes.get(node.id);
++            if (event.key !== "Enter" || event.shiftKey || event.isComposing || !field
++                || !this.isText(field) || !this.multiline(field) || this.has(field, "disabled")) {
++                return false;
++            }
++            event.stopPropagation();
++            this.rawKey(event, down);
++            return true;
++        };
++        el.addEventListener("keydown", event => enter(event, true) || this.key(node.id, event, true));
++        el.addEventListener("keyup", event => enter(event, false) || this.key(node.id, event, false));
+         return el;
+     }
+ 

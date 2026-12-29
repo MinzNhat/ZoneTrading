@@ -1,0 +1,16 @@
+{
+  "symbol": "vn-stock:VNM",
+  "timeframe": "1d",
+  "candles": [
+    {
+      "time": 1700000000,
+      "timestamp": "2023-11-14T22:13:20+00:00",
+      "open": 70.0,
+      "high": 71.0,
+      "low": 69.5,
+      "close": 70.5,
+      "volume": 1200.0
+    }
+  ],
+  "source": "vn-stock"
+}

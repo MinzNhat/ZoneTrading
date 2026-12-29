@@ -1,0 +1,18 @@
+[package]
+name = "zt-studies"
+description = "Native indicators and market studies as pure functions over series."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+zt-core.workspace = true
+zt-pine.workspace = true
+
+[lints]
+workspace = true

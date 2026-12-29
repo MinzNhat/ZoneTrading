@@ -1,0 +1,12 @@
+{
+  "registration": "disabled",
+  "registrationEnabled": false,
+  "guestAccess": true,
+  "passwordMinLength": 10,
+  "features": [
+    "password",
+    "connector",
+    "mcp",
+    "paperSync"
+  ]
+}

@@ -1,0 +1,139 @@
+name: Platform Build, Smoke & Benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+  schedule:
+    # Weekly Sunday 03:00 UTC
+    - cron: "0 3 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-build-and-smoke:
+    name: Windows (Build + Smoke + MT5 Tests + Benchmark)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Cache Makepad SDK
+        uses: actions/cache@v6
+        with:
+          path: third_party/makepad/sdk
+          key: makepad-${{ hashFiles('third_party/makepad/sdk.json', 'third_party/makepad/patches/*') }}
+      - name: Fetch and patch Makepad SDK
+        shell: pwsh
+        run: |
+          python scripts/setup_sdk.py
+          python scripts/setup_sdk.py --check
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Windows native binaries (zt-app & zt-admin)
+        shell: pwsh
+        run: cargo build --release -p zt-app -p zt-admin
+      - name: Run Rust workspace tests
+        shell: pwsh
+        run: cargo test --workspace
+      - name: Run Release Performance Benchmark Suite
+        shell: pwsh
+        run: cargo run --release -p zt-studies --example bench_suite
+      - name: Run Python Core & MT5 Execution Smoke Tests
+        shell: pwsh
+        run: |
+          python -m pip install -e "services/core[dev]" -e "services/connector[dev]"
+          python -m pytest services/core/tests/app/test_app_smoke.py services/core/tests/trading/test_execution_chaos.py services/core/tests/trading/test_live_trading.py services/core/tests/mt5/test_mt5_connection.py
+          python -m pytest services/connector/tests
+
+  web-wasm-browser-smoke:
+    name: Web (WASM Build + Headless Chromium Smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Cache Makepad SDK
+        uses: actions/cache@v6
+        with:
+          path: third_party/makepad/sdk
+          key: makepad-${{ hashFiles('third_party/makepad/sdk.json', 'third_party/makepad/patches/*') }}
+      - name: Fetch and patch Makepad SDK
+        run: python scripts/setup_sdk.py && python scripts/setup_sdk.py --check
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-makepad and wasm32 target
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install --path third_party/makepad/sdk/tools/cargo_makepad --locked
+      - name: Build Web WASM release bundle
+        run: |
+          cargo makepad wasm build -p zt-app --release
+          python packaging/web/finish_web_page.py target/makepad-wasm-app/release/zt-app
+          ls -lh target/makepad-wasm-app/release/zt-app/*.wasm
+      - name: Headless Chromium smoke test
+        run: |
+          python -m pip install playwright
+          python -m playwright install chromium
+          python - <<'PY'
+          import functools, http.server, threading, time
+          from playwright.sync_api import sync_playwright
+
+          root = "target/makepad-wasm-app/release/zt-app"
+          class Handler(http.server.SimpleHTTPRequestHandler):
+              def end_headers(self):
+                  self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+                  self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+                  super().end_headers()
+              def log_message(self, *_args):
+                  pass
+
+          server = http.server.ThreadingHTTPServer(
+              ("127.0.0.1", 8089),
+              functools.partial(Handler, directory=root),
+          )
+          thread = threading.Thread(target=server.serve_forever, daemon=True)
+          thread.start()
+          errors = []
+          try:
+              with sync_playwright() as p:
+                  browser = p.chromium.launch()
+                  page = browser.new_page(viewport={"width": 1280, "height": 800})
+                  page.on("pageerror", lambda err: errors.append(str(err)))
+                  resp = page.goto("http://127.0.0.1:8089/index.html", wait_until="domcontentloaded", timeout=30000)
+                  assert resp is not None and resp.status == 200, f"bad status: {resp}"
+                  page.wait_for_selector("canvas", timeout=20000)
+                  time.sleep(2)
+                  browser.close()
+          finally:
+              server.shutdown()
+          assert not errors, f"Uncaught browser errors: {errors}"
+          print("Web WASM Chromium smoke test passed (canvas mounted, 0 page errors).")
+          PY
+
+  android-rust-check:
+    name: Android ARM64 Compile Check (cargo check only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Cache Makepad SDK
+        uses: actions/cache@v6
+        with:
+          path: third_party/makepad/sdk
+          key: makepad-${{ hashFiles('third_party/makepad/sdk.json', 'third_party/makepad/patches/*') }}
+      - name: Fetch and patch Makepad SDK
+        run: python scripts/setup_sdk.py && python scripts/setup_sdk.py --check
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify Android ARM64 Rust compilation (cargo check)
+        run: |
+          rustup target add aarch64-linux-android
+          cargo check -p zt-app --target aarch64-linux-android

@@ -1,0 +1,62 @@
+diff --git a/platform/hal/src/backend/windows/d3d11/device.rs b/platform/hal/src/backend/windows/d3d11/device.rs
+index 275d8e73..beed75b3 100644
+--- a/platform/hal/src/backend/windows/d3d11/device.rs
++++ b/platform/hal/src/backend/windows/d3d11/device.rs
+@@ -216,6 +216,17 @@ pub fn new() -> Result<Arc<Device>, String> {
+                 }
+                 i += 1;
+             }
++            // For trying the software adapter on a computer that has a GPU.
++            if std::env::var_os("MAKEPAD_SOFTWARE_ADAPTER").is_some() {
++                let mut i = 0;
++                while let Ok(a) = factory.EnumAdapters(i) {
++                    if a.GetDesc().is_ok_and(|d| d.VendorId == 0x1414) {
++                        adapter = a;
++                        break;
++                    }
++                    i += 1;
++                }
++            }
+             let adapter_name = adapter
+                 .GetDesc()
+                 .map(|d| {
+@@ -225,18 +236,27 @@ pub fn new() -> Result<Arc<Device>, String> {
+                 .unwrap_or_default();
+             let mut device: Option<ID3D11Device> = None;
+             let mut ctx: Option<ID3D11DeviceContext> = None;
+-            D3D11CreateDevice(
+-                Some(&adapter),
+-                D3D_DRIVER_TYPE_UNKNOWN,
+-                None,
+-                D3D11_CREATE_DEVICE_FLAG(D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 | D3D11_CREATE_DEVICE_VIDEO_SUPPORT.0),
+-                Some(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0]),
+-                D3D11_SDK_VERSION,
+-                Some(&mut device),
+-                None,
+-                Some(&mut ctx),
+-            )
+-            .map_err(|e| hr("D3D11CreateDevice (feature level 11)", e))?;
++            // Software adapters (virtual machines, Windows Sandbox, remote servers) cannot do
++            // video and refuse the whole device when asked for it; drawing needs none.
++            let video = D3D11_CREATE_DEVICE_VIDEO_SUPPORT.0;
++            let mut created = Ok(());
++            for extra in [video, 0] {
++                created = D3D11CreateDevice(
++                    Some(&adapter),
++                    D3D_DRIVER_TYPE_UNKNOWN,
++                    None,
++                    D3D11_CREATE_DEVICE_FLAG(D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 | extra),
++                    Some(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0]),
++                    D3D11_SDK_VERSION,
++                    Some(&mut device),
++                    None,
++                    Some(&mut ctx),
++                );
++                if created.is_ok() {
++                    break;
++                }
++            }
++            created.map_err(|e| hr("D3D11CreateDevice (feature level 11)", e))?;
+             let device = device.ok_or("D3D11CreateDevice returned no device")?;
+             let ctx = ctx.ok_or("D3D11CreateDevice returned no context")?;
+             let ctx1 = ID3D11DeviceContext1::query(ctx.as_raw()).map_err(|e| hr("ID3D11DeviceContext1 (D3D11.1 runtime)", e))?;

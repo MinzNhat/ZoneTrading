@@ -1,0 +1,32 @@
+diff --git a/platform/src/os/web/web.js b/platform/src/os/web/web.js
+index 82d1e83..23d23dc 100644
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -3302,6 +3302,7 @@ export class WasmWebBrowser extends WasmBridge {
+         web_socket.onclose = _e => {
+             this.exports.wasm_network_ws_closed(socket_id_lo, socket_id_hi);
+             delete this.network_web_sockets[socket_key];
++            this.do_wasm_pump();
+         };
+         web_socket.onerror = e => {
+             let message = this.string_to_u8("" + e);
+@@ -3311,6 +3312,7 @@ export class WasmWebBrowser extends WasmBridge {
+                 message.ptr,
+                 message.len
+             );
++            this.do_wasm_pump();
+         };
+         web_socket.onmessage = e => {
+             if (typeof e.data == "string") {
+@@ -3331,9 +3333,11 @@ export class WasmWebBrowser extends WasmBridge {
+                     data.len
+                 );
+             }
++            this.do_wasm_pump();
+         };
+         web_socket.onopen = _e => {
+             this.exports.wasm_network_ws_opened(socket_id_lo, socket_id_hi);
++            this.do_wasm_pump();
+         };
+     }
+ 

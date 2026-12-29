@@ -1,0 +1,24 @@
+diff --git a/libs/stack_budget/src/lib.rs b/libs/stack_budget/src/lib.rs
+index c1c2484d..b833d6eb 100644
+--- a/libs/stack_budget/src/lib.rs
++++ b/libs/stack_budget/src/lib.rs
+@@ -79,7 +79,18 @@ fn os_stack_range() -> (usize, usize) {
+     (low, high)
+ }
+ 
+-#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows)))]
++/// The main stack the linker laid out. A worker runs on a stack of its own, outside this
++/// range, and keeps the fallback above.
++#[cfg(target_arch = "wasm32")]
++fn os_stack_range() -> (usize, usize) {
++    extern "C" {
++        static __stack_low: u8;
++        static __stack_high: u8;
++    }
++    (&raw const __stack_low as usize, &raw const __stack_high as usize)
++}
++
++#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows, target_arch = "wasm32")))]
+ fn os_stack_range() -> (usize, usize) {
+     (0, 0)
+ }

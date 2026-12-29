@@ -1,0 +1,21 @@
+diff --git a/code_editor/src/code_editor.rs b/code_editor/src/code_editor.rs
+index 4ed6b9d7..d5e8c0fe 100644
+--- a/code_editor/src/code_editor.rs
++++ b/code_editor/src/code_editor.rs
+@@ -1261,6 +1261,16 @@ pub fn reset_font_size(&mut self) {
+         }
+     }
+ 
++    /// Whether long lines wrap at the edge of the view.
++    pub fn word_wrap(&self) -> bool {
++        self.word_wrap
++    }
++
++    pub fn set_word_wrap(&mut self, cx: &mut Cx, on: bool) {
++        self.word_wrap = on;
++        self.redraw(cx);
++    }
++
+     pub fn decrease_font_size(&mut self) {
+         if self.draw_text.text_style.font_size > 3.0 {
+             self.draw_text.text_style.font_size -= 1.0;

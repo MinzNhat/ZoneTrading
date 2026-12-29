@@ -1,0 +1,48 @@
+[package]
+name = "zt-app"
+description = "The ZoneTrading app for Windows, Android and the web."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zonetrading"
+path = "src/main.rs"
+
+[features]
+default = ["entry"]
+# The app's start points (desktop, Android JNI, web). Android and the web load the library, so
+# it has to carry them. A deployment that wraps the app with its own HostPlugin turns this off
+# and declares its own `app_main!(App)`, so the start points are not defined twice.
+entry = []
+
+[dependencies]
+makepad-code-editor.workspace = true
+makepad-widgets.workspace = true
+serde_json.workspace = true
+zt-application.workspace = true
+zt-assistant.workspace = true
+zt-core.workspace = true
+zt-pine.workspace = true
+zt-protocol.workspace = true
+zt-studies.workspace = true
+zt-ui.workspace = true
+
+# Puts the pointer back where the quick ring's dot was (Makepad has no call for it).
+[target.'cfg(windows)'.dependencies]
+makepad-windows-sys.workspace = true
+
+[package.metadata.packager]
+identifier = "com.zonetrading.app"
+product_name = "ZoneTrading"
+
+# The launcher icons are in resources/android/res; the version name is the package version.
+[package.metadata.makepad.android]
+version_code = 605
+
+[lints]
+workspace = true
