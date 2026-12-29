@@ -37,7 +37,7 @@ pub enum DrawItem {
         opacity: Option<f64>,
         /// Bars it reaches past the newest candle; `None` is the usual 15, 0 turns it off.
         extend_bars: Option<u32>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -56,7 +56,7 @@ pub enum DrawItem {
         style: Option<String>,
         /// Bars it reaches past the newest candle; `None` is the usual 15, 0 turns it off.
         extend_bars: Option<u32>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -79,7 +79,7 @@ pub enum DrawItem {
         color: Option<String>,
         /// Bars it reaches past the newest candle; `None` is the usual 15, 0 turns it off.
         extend_bars: Option<u32>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -100,7 +100,7 @@ pub enum DrawItem {
         color: Option<String>,
         /// Bars it reaches past the newest candle; `None` is the usual 15, 0 turns it off.
         extend_bars: Option<u32>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -115,7 +115,7 @@ pub enum DrawItem {
         text: String,
         /// Colour, `#rrggbb`; `None` is Zoni's own.
         color: Option<String>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -136,7 +136,7 @@ pub enum DrawItem {
         to_time: Option<f64>,
         /// Kept as given but never used: a position keeps its own length.
         extend_bars: Option<u32>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -153,7 +153,7 @@ pub enum DrawItem {
         text: Option<String>,
         /// Colour, `#rrggbb`; `None` is Zoni's own.
         color: Option<String>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -171,7 +171,7 @@ pub enum DrawItem {
         color: Option<String>,
         /// Bars it reaches past the newest candle; `None` is the usual 15, 0 turns it off.
         extend_bars: Option<u32>,
-        /// Font size of its text in pixels; `None` is 9.
+        /// Font size of its text in pixels; `None` is 7.
         font_size: Option<f64>,
         /// Extra validated style, text, timeframe visibility, and tool-specific settings.
         extras: Map<String, Value>,
@@ -231,7 +231,7 @@ impl DrawItem {
         }
     }
 
-    /// Font size in px for this item (defaults to `DEFAULT_ZONI_FONT_SIZE` = 9px).
+    /// Font size in px for this item (defaults to `DEFAULT_ZONI_FONT_SIZE` = 7px).
     pub fn font_size_px(&self) -> f64 {
         let raw = match self {
             Self::Zone { font_size, .. }
@@ -697,7 +697,7 @@ fn build_level_json(
     };
     if let Some(ext_bars) = ctx.wanted_extend {
         // PDH/PDL and key levels: horizontal trendline + extendFromCurrent (default 15),
-        // right-aligned 9px label instead of an infinite horizontal line.
+        // right-aligned 7px label instead of an infinite horizontal line.
         let t1 = match from_time {
             Some(t) => {
                 ctx.check_time(*t, "from_time", false)?;

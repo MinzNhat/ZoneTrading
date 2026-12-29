@@ -395,7 +395,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
     let t0 = candles[4].time.value() as f64;
     let t1 = candles[10].time.value() as f64;
 
-    // 1. PDH level defaults to horizontal trendline + extendFromCurrent 15 + right-aligned 9px.
+    // 1. PDH level defaults to horizontal trendline + extendFromCurrent 15 + right-aligned 7px.
     let pdh = DrawItem::Level {
         price: 120.0,
         from_time: Some(t0),
@@ -410,7 +410,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
     let pdh_d = build_zoni_drawing("z-pdh".into(), &pdh, &candles, 3600, 0.01, None).unwrap();
     assert_eq!(pdh_d.value()["type"], "trendline");
     assert_eq!(pdh_d.current_bar_extension(), (true, 15));
-    assert_eq!(pdh_d.font_size(), 9.0);
+    assert_eq!(pdh_d.font_size(), 7.0);
     assert_eq!(pdh_d.word("textAlign"), Some("right"));
     assert_eq!(pdh_d.number("price"), pdh_d.number("price2"));
 
@@ -428,9 +428,9 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
     assert_eq!(plain.tool_id(), "horizontal");
     let plain_d = build_zoni_drawing("z-flat".into(), &plain, &candles, 3600, 0.01, None).unwrap();
     assert_eq!(plain_d.value()["type"], "horizontal");
-    assert_eq!(plain_d.font_size(), 9.0);
+    assert_eq!(plain_d.font_size(), 7.0);
 
-    // 3. Box/Zone defaults to 9px, extend 15, right-aligned, vertically centered inside.
+    // 3. Box/Zone defaults to 7px, extend 15, right-aligned, vertically centered inside.
     let zone = DrawItem::Zone {
         from_time: t0,
         to_time: Some(t1),
@@ -446,7 +446,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
     };
     let zone_d = build_zoni_drawing("z-box".into(), &zone, &candles, 3600, 0.01, None).unwrap();
     assert_eq!(zone_d.current_bar_extension(), (true, 15));
-    assert_eq!(zone_d.font_size(), 9.0);
+    assert_eq!(zone_d.font_size(), 7.0);
     assert_eq!(zone_d.word("textAlign"), Some("right"));
     assert_eq!(
         zone_d.value()["rectangleSettings"]["textPlacement"],
@@ -457,7 +457,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
         "middle"
     );
 
-    // 4. Text tool defaults to 9px.
+    // 4. Text tool defaults to 7px.
     let txt = DrawItem::Text {
         time: t1,
         price: 112.0,
@@ -467,7 +467,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
         extras: Map::new(),
     };
     let txt_d = build_zoni_drawing("z-txt".into(), &txt, &candles, 3600, 0.01, None).unwrap();
-    assert_eq!(txt_d.font_size(), 9.0);
+    assert_eq!(txt_d.font_size(), 7.0);
     assert_eq!(txt_d.word("text"), Some("Chú thích tiếng Việt"));
 }
 
