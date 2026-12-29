@@ -456,6 +456,152 @@ class LiveTradingTests(unittest.TestCase):
         self.assertEqual(result["order"], "555")
         self.assertEqual(result["comment"], "Reconciled after uncertain send")
 
+    def test_pending_limit_partial_tp_preserved_when_price_touches_before_fill_then_transfers(
+        self,
+    ):
+        # Pending BUY LIMIT ticket=77 at 95.0, SL 90.0, TP 120.0, vol 1.0.
+        # Current quote bid=100, ask=100.2 -> price is ALREADY above partial TP 98.0!
+        res = self.trading.execute(
+            self.body(
+                requestId="req-pending-tp-set-1",
+                action="set-targets",
+                ticket=77,
+                targets=[{"id": "tp-1", "price": 98.0, "quantity": 0.4}],
+            )
+        )
+        self.assertEqual(res["comment"], "Partial TP saved; bridge must stay running.")
+        pending_key = (123, "Test", 77)
+        self.assertIn(pending_key, self.trading.pending_targets)
+        self.assertEqual(
+            self.trading.pending_targets[pending_key]["targets"][0]["status"], "active"
+        )
+        self.assertTrue(self.trading.pending_targets[pending_key]["targets"][0].get("requestId"))
+
+        # Even if price touches/exceeds 98.0 while ticket=77 is still pending (unfilled),
+        # and even if another unrelated position (ticket=99) exists on the same symbol,
+        # check_targets() and _snapshot() MUST NOT fire, transfer, or delete the pending TP!
+        self.trading.pending_targets[pending_key]["created"] = time.time() - 200_000
+        self.trading.check_targets()
+        self.mt5.order_send.assert_not_called()
+        self.assertIn(pending_key, self.trading.pending_targets)
+        self.assertNotIn((123, "Test", 99), self.trading.targets)
+
+        snap = self.trading._snapshot()
+        self.assertIn(pending_key, self.trading.pending_targets)
+        order_row = next(o for o in snap["orders"] if o["id"] == "77")
+        self.assertEqual(len(order_row["partialTakeProfits"]), 1)
+        self.assertNotIn("requestId", order_row["partialTakeProfits"][0])
+
+        # Core restart preserves pending partial TP from partial_targets.json.
+        restarted = LiveTrading(
+            self.mt5,
+            PriorityLock(),
+            lambda: None,
+            lambda s: s,
+            lambda info: {"login": info.login, "server": info.server},
+            lambda rows: [{"id": str(p.ticket)} for p in rows],
+            lambda stamp: str(stamp),
+        )
+        self.assertIn(pending_key, restarted.pending_targets)
+
+        # Now the Limit order fills into a Hedging position with the SAME ticket=77!
+        filled_pos = NS(
+            ticket=77,
+            symbol="XAUUSD",
+            volume=1.0,
+            type=constants.POSITION_TYPE_BUY,
+            sl=90.0,
+            tp=120.0,
+            price_open=95.0,
+            time=int(time.time()),
+        )
+        self.mt5.orders_get.side_effect = lambda ticket=None: ()
+        self.mt5.positions_get.side_effect = lambda ticket=None, symbol=None: (
+            (filled_pos,) if ticket in (None, 77) else ()
+        )
+        # First check_targets promotes pending_targets -> targets and executes TP1 (bid=100 >= 98)!
+        restarted.check_targets()
+        self.assertNotIn(pending_key, restarted.pending_targets)
+        self.mt5.order_send.assert_called_once()
+        self.assertEqual(self.request()["position"], 77)
+        self.assertEqual(self.request()["volume"], 0.4)
+
+    def test_pending_stop_place_with_partial_tp_transfers_on_netting_fill_and_clears_on_cancel(
+        self,
+    ):
+        # Place a BUY STOP at 105.0 with TP1 at 108.0 and final TP at 115.0.
+        self.mt5.order_send.return_value = NS(
+            retcode=constants.TRADE_RETCODE_DONE,
+            order=88,
+            deal=0,
+            volume=1.0,
+            price=105.0,
+            comment="ok",
+        )
+        self.trading.execute(
+            self.body(
+                requestId="req-place-stop-tp-1",
+                action="place",
+                kind="STOP",
+                side="BUY",
+                price=105.0,
+                stopLoss=102.0,
+                takeProfit=115.0,
+                quantity=1.0,
+                targets=[{"id": "tp-1", "price": 108.0, "quantity": 0.5}],
+            )
+        )
+        stop_key = (123, "Test", 88)
+        self.assertIn(stop_key, self.trading.pending_targets)
+
+        # Clearing targets on pending order via set-targets=[] removes it cleanly.
+        stop_order = NS(
+            ticket=88,
+            symbol="XAUUSD",
+            volume_current=1.0,
+            type=constants.ORDER_TYPE_BUY_STOP,
+            price_open=105.0,
+            sl=102.0,
+            tp=115.0,
+            time_setup=int(time.time()),
+        )
+        self.mt5.orders_get.side_effect = lambda ticket=None: (
+            (stop_order,) if ticket in (None, 88) else ()
+        )
+        self.trading.execute(
+            self.body(
+                requestId="req-clear-stop-tp-1",
+                action="set-targets",
+                ticket=88,
+                targets=[],
+            )
+        )
+        self.assertNotIn(stop_key, self.trading.pending_targets)
+
+        # Re-add TP1 at 108.0 and simulate Netting fill (new position ticket=205).
+        self.trading.execute(
+            self.body(
+                requestId="req-readd-stop-tp-1",
+                action="set-targets",
+                ticket=88,
+                targets=[{"id": "tp-1", "price": 108.0, "quantity": 0.5}],
+            )
+        )
+        netting_pos = NS(
+            ticket=205,
+            symbol="XAUUSD",
+            volume=1.0,
+            type=constants.POSITION_TYPE_BUY,
+            sl=102.0,
+            tp=115.0,
+            price_open=105.0,
+            time=int(time.time()) + 1,
+        )
+        self.trading._promote_pending_targets((123, "Test"), (netting_pos,), ())
+        self.assertNotIn(stop_key, self.trading.pending_targets)
+        self.assertIn((123, "Test", 205), self.trading.targets)
+        self.assertEqual(self.trading.targets[(123, "Test", 205)][0]["price"], 108.0)
+
 
 if __name__ == "__main__":
     unittest.main()

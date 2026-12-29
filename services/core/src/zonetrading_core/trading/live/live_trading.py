@@ -22,7 +22,12 @@ from pydantic import BaseModel, Field
 
 from zonetrading_core.accounts.trading_access import require_live_access
 from zonetrading_core.accounts.user_sync import _connect as _users_connect
-from zonetrading_core.trading.live.live_targets import fit_targets, validate_targets
+from zonetrading_core.trading.live.live_targets import (
+    fit_targets,
+    normalize_targets,
+    validate_pending_targets,
+    validate_targets,
+)
 
 try:
     from zonetrading_core.app import runtime_config
@@ -606,13 +611,75 @@ class LiveTrading:
         self.cached = None
         self.cached_at = 0
         self.results = OrderedDict()
-        self.targets = {}
-        self.pending_targets = {}
+        self.targets, self.pending_targets = self._load_partial_targets()
         self.break_even_triggers = self._load_break_even_triggers()
 
     @staticmethod
     def _break_even_storage_path():
         return runtime_config.breakeven_triggers_path()
+
+    def _partial_targets_storage_path(self):
+        return self._break_even_storage_path().with_name("partial_targets.json")
+
+    def _load_partial_targets(self):
+        try:
+            path = self._partial_targets_storage_path()
+            raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        except Exception:
+            logger.exception("Could not load saved partial TP targets")
+            return {}, {}
+        if not isinstance(raw, dict):
+            return {}, {}
+        targets = {}
+        for entry in raw.get("targets", []):
+            if not isinstance(entry, dict):
+                continue
+            try:
+                key = (int(entry["login"]), str(entry["server"]), int(entry["ticket"]))
+                levels = normalize_targets(entry.get("levels", []))
+                if levels:
+                    targets[key] = levels
+            except (KeyError, TypeError, ValueError):
+                continue
+        pending = {}
+        for entry in raw.get("pending", []):
+            if not isinstance(entry, dict):
+                continue
+            try:
+                key = (int(entry["login"]), str(entry["server"]), int(entry["ticket"]))
+                levels = normalize_targets(entry.get("targets", []))
+                if levels:
+                    pending[key] = {
+                        "symbol": str(entry["symbol"]),
+                        "position_type": int(entry["position_type"]),
+                        "volume": float(entry["volume"]),
+                        "targets": levels,
+                        "created": float(entry.get("created", time.time())),
+                    }
+            except (KeyError, TypeError, ValueError):
+                continue
+        return targets, pending
+
+    def _save_partial_targets(self):
+        try:
+            path = self._partial_targets_storage_path()
+            temp_path = path.with_suffix(".json.tmp")
+            payload = {
+                "targets": [
+                    {"login": k[0], "server": k[1], "ticket": k[2], "levels": v}
+                    for k, v in self.targets.items()
+                    if v
+                ],
+                "pending": [
+                    {"login": k[0], "server": k[1], "ticket": k[2], **v}
+                    for k, v in self.pending_targets.items()
+                    if v.get("targets")
+                ],
+            }
+            temp_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+            os.replace(temp_path, path)
+        except Exception:
+            logger.exception("Could not save partial TP targets")
 
     def _load_break_even_triggers(self):
         path = self._break_even_storage_path()
@@ -740,37 +807,85 @@ class LiveTrading:
             self._save_break_even_triggers()
         return positions, orders
 
-    def _decorate_targets(self, account, positions, rows):
+    def _promote_pending_targets(self, prefix, position_rows, order_rows):
+        """Promote pending Limit/Stop partial TPs only after the order fills into a position.
+
+        While the pending order is still open in ``order_rows``, its partial TPs are NEVER
+        triggered, migrated, or deleted even if market price touches a TP level before fill.
+        """
+        pending_tickets = {int(order.ticket) for order in order_rows}
+        pos_by_ticket = {int(pos.ticket): pos for pos in position_rows}
+        changed = False
+        for key, plan in list(self.pending_targets.items()):
+            if key[:2] != prefix:
+                continue
+            # Pending order is still active/unfilled on MT5: preserve its partial TP config.
+            if key[2] in pending_tickets:
+                continue
+            # Pending order disappeared from order_rows: either filled or cancelled/expired.
+            match = pos_by_ticket.get(key[2])
+            if match is None:
+                candidates = [
+                    pos
+                    for pos in position_rows
+                    if (*prefix, int(pos.ticket)) not in self.targets
+                    and pos.symbol == plan["symbol"]
+                    and int(pos.type) == int(plan["position_type"])
+                    and float(pos.time) >= float(plan["created"]) - 2
+                ]
+                exact_vol = [
+                    pos
+                    for pos in candidates
+                    if abs(float(pos.volume) - float(plan["volume"])) <= 1e-8
+                ]
+                pool = exact_vol or candidates
+                match = min(
+                    pool,
+                    key=lambda pos: abs(float(pos.time) - float(plan["created"])),
+                    default=None,
+                )
+            if match is not None:
+                levels = normalize_targets(plan.get("targets", []))
+                info = self.mt5.symbol_info(match.symbol)
+                if info and levels:
+                    levels = fit_targets(levels, float(match.volume), info, match.type)
+                if levels:
+                    self.targets[(*prefix, int(match.ticket))] = levels
+                self.pending_targets.pop(key, None)
+                changed = True
+            else:
+                # Pending order was cancelled or expired without filling.
+                self.pending_targets.pop(key, None)
+                changed = True
+        if changed:
+            self._save_partial_targets()
+        return changed
+
+    def _decorate_targets(self, account, positions, rows, order_rows=None):
         prefix = (int(account.login), str(account.server))
         existing = {int(row.ticket): row for row in rows}
-        position_by_symbol_side = {
-            (row.symbol, row.type): (row, payload)
-            for row, payload in zip(rows, positions, strict=True)
-        }
-        for key, plan in list(self.pending_targets.items()):
-            if key[:2] != prefix or existing.get(key[2]) is not None:
-                continue
-            position_pair = position_by_symbol_side.get((plan["symbol"], plan["position_type"]))
-            if (
-                position_pair is not None
-                and abs(float(position_pair[0].volume) - plan["volume"]) <= 1e-8
-            ):
-                self.targets[(*prefix, int(position_pair[0].ticket))] = plan["targets"]
-                self.pending_targets.pop(key, None)
-            elif time.time() - plan["created"] > 86400:
-                self.pending_targets.pop(key, None)
+        if order_rows is None:
+            order_rows = self.mt5.orders_get() or ()
+        self._promote_pending_targets(prefix, rows, order_rows)
+        changed = False
         for key in list(self.targets):
             if key[:2] != prefix:
                 continue
             position = existing.get(key[2])
             if position is None:
                 self.targets.pop(key, None)
+                changed = True
             elif not any(target["status"] == "executing" for target in self.targets[key]):
                 info = self.mt5.symbol_info(position.symbol)
                 if info:
-                    self.targets[key] = fit_targets(
+                    fitted = fit_targets(
                         self.targets[key], float(position.volume), info, position.type
                     )
+                    if fitted != self.targets[key]:
+                        self.targets[key] = fitted
+                        changed = True
+        if changed:
+            self._save_partial_targets()
         for position in positions:
             levels = self.targets.get((*prefix, int(position["id"])), [])
             position["partialTakeProfits"] = [
@@ -807,11 +922,14 @@ class LiveTrading:
                 "stopLoss": float(row.sl) or None,
                 "takeProfit": float(row.tp) or None,
                 "comment": str(getattr(row, "comment", "") or "") or None,
-                "partialTakeProfits": (
-                    self.pending_targets.get((*prefix, int(row.ticket)), {}).get("targets", [])
-                    if prefix
-                    else []
-                ),
+                "partialTakeProfits": [
+                    {key: value for key, value in target.items() if key != "requestId"}
+                    for target in (
+                        self.pending_targets.get((*prefix, int(row.ticket)), {}).get("targets", [])
+                        if prefix
+                        else []
+                    )
+                ],
                 "createdAt": self.iso(row.time_setup),
             }
             for row in rows
@@ -830,10 +948,10 @@ class LiveTrading:
 
         # Whether many tickets close at once (the fast-close EA runs) or one by one.
         account["fastTrade"] = fast_ready(self)
-        positions = self._decorate_targets(info, self.position_payload(rows), rows)
         order_rows = self.mt5.orders_get()
         if order_rows is None:
             raise HTTPException(503, "MT5 pending orders unavailable.")
+        positions = self._decorate_targets(info, self.position_payload(rows), rows, order_rows)
         orders = self.orders((int(info.login), str(info.server)), order_rows)
         positions, orders = self._decorate_break_even(info, rows, positions, order_rows, orders)
         return {
@@ -1117,8 +1235,10 @@ class LiveTrading:
             if body.targets is not None:
                 if body.action not in ("place", "modify-position", "modify-order", "set-targets"):
                     raise HTTPException(400, "Partial TP is not supported for this action.")
-                if body.action in ("modify-position", "set-targets") and target_key is None:
+                if body.action == "modify-position" and target_key is None:
                     raise HTTPException(400, "Partial TP belongs to an open position.")
+                if body.action == "set-targets" and target_key is None and not is_pending_target:
+                    raise HTTPException(400, "Partial TP belongs to an open position or order.")
                 if target_key and any(
                     target["status"] == "executing" for target in self.targets.get(target_key, [])
                 ):
@@ -1134,29 +1254,61 @@ class LiveTrading:
                 )
                 if body.action in ("modify-position", "set-targets") and not is_pending_target:
                     planned = validate_targets(body.targets, original, info, quote, final_tp)
-                elif is_pending_target:
-                    self._quantity(sum(target.quantity for target in body.targets), info)
-                    for target in body.targets:
-                        self._price(target.price, info)
+                elif is_pending_target or body.action == "modify-order":
+                    side_sign = 1 if original.type in (2, 4, 6) else -1
+                    entry_px = (
+                        float(body.price)
+                        if body.action == "modify-order" and body.price
+                        else float(original.price_open)
+                    )
+                    planned = validate_pending_targets(
+                        body.targets,
+                        side_sign,
+                        entry_px,
+                        float(original.volume_current),
+                        info,
+                        final_tp,
+                    )
                 elif body.action == "place":
-                    self._quantity(sum(target.quantity for target in body.targets), info)
-                    for target in body.targets:
-                        self._price(target.price, info)
+                    if body.side is None:
+                        raise HTTPException(400, "Choose Buy or Sell.")
+                    side_sign = 1 if body.side == "BUY" else -1
+                    entry_px = (
+                        (quote.bid if side_sign == 1 else quote.ask)
+                        if body.kind == "MARKET"
+                        else float(body.price or 0.0)
+                    )
+                    planned = validate_pending_targets(
+                        body.targets,
+                        side_sign,
+                        entry_px,
+                        float(body.quantity or 0.0),
+                        info,
+                        final_tp,
+                    )
             if body.action == "set-targets":
                 if is_pending_target:
-                    self.pending_targets[(body.login, body.server, int(original.ticket))] = {
-                        "symbol": original.symbol,
-                        "position_type": (
-                            m.POSITION_TYPE_BUY
-                            if original.type in (2, 4, 6)
-                            else m.POSITION_TYPE_SELL
-                        ),
-                        "volume": float(original.volume_current),
-                        "targets": [target.model_dump() for target in body.targets or []],
-                        "created": time.time(),
-                    }
+                    pending_key = (body.login, body.server, int(original.ticket))
+                    if planned:
+                        self.pending_targets[pending_key] = {
+                            "symbol": original.symbol,
+                            "position_type": (
+                                m.POSITION_TYPE_BUY
+                                if original.type in (2, 4, 6)
+                                else m.POSITION_TYPE_SELL
+                            ),
+                            "volume": float(original.volume_current),
+                            "targets": planned,
+                            "created": time.time(),
+                        }
+                    else:
+                        self.pending_targets.pop(pending_key, None)
                 else:
-                    self.targets[target_key] = planned or []
+                    if planned:
+                        self.targets[target_key] = planned
+                    else:
+                        self.targets.pop(target_key, None)
+                self._save_partial_targets()
                 self.cached = None
                 payload = {
                     "requestId": body.requestId,
@@ -1411,36 +1563,53 @@ class LiveTrading:
                 payload=payload,
                 strict=False,
             )
-            if planned is not None:
-                self.targets[target_key] = planned
+            if planned is not None and target_key is not None:
+                if planned:
+                    self.targets[target_key] = planned
+                else:
+                    self.targets.pop(target_key, None)
+                self._save_partial_targets()
             if body.action == "modify-order" and body.targets is not None:
-                self.pending_targets[(body.login, body.server, int(original.ticket))] = {
-                    "symbol": original.symbol,
-                    "position_type": (
-                        m.POSITION_TYPE_BUY if original.type in (2, 4, 6) else m.POSITION_TYPE_SELL
-                    ),
-                    "volume": float(original.volume_current),
-                    "targets": [target.model_dump() for target in body.targets],
-                    "created": time.time(),
-                }
-            if body.action == "place" and body.targets is not None and body.kind != "MARKET":
-                try:
-                    order_ticket = int(result.order)
-                    self.pending_targets[(body.login, body.server, order_ticket)] = {
-                        "symbol": symbol,
+                pending_key = (body.login, body.server, int(original.ticket))
+                if planned:
+                    self.pending_targets[pending_key] = {
+                        "symbol": original.symbol,
                         "position_type": (
-                            m.POSITION_TYPE_BUY if body.side == "BUY" else m.POSITION_TYPE_SELL
+                            m.POSITION_TYPE_BUY
+                            if original.type in (2, 4, 6)
+                            else m.POSITION_TYPE_SELL
                         ),
-                        "volume": float(body.quantity or 0),
-                        "targets": [target.model_dump() for target in body.targets],
+                        "volume": float(original.volume_current),
+                        "targets": planned,
                         "created": time.time(),
                     }
-                except (AttributeError, TypeError, ValueError):
-                    logger.exception(
-                        "Could not retain pending partial TP state for order %s", result
-                    )
+                else:
+                    self.pending_targets.pop(pending_key, None)
+                self._save_partial_targets()
+            if body.action == "place" and planned:
+                try:
+                    order_ticket = int(payload["order"])
+                    if body.kind == "MARKET":
+                        self.targets[(body.login, body.server, order_ticket)] = planned
+                    else:
+                        self.pending_targets[(body.login, body.server, order_ticket)] = {
+                            "symbol": symbol,
+                            "position_type": (
+                                m.POSITION_TYPE_BUY if body.side == "BUY" else m.POSITION_TYPE_SELL
+                            ),
+                            "volume": float(body.quantity or 0),
+                            "targets": planned,
+                            "created": time.time(),
+                        }
+                    self._save_partial_targets()
+                except (KeyError, TypeError, ValueError):
+                    logger.exception("Could not retain partial TP state for order %s", payload)
             if body.action == "cancel":
-                self.pending_targets.pop((body.login, body.server, int(original.ticket)), None)
+                if (
+                    self.pending_targets.pop((body.login, body.server, int(original.ticket)), None)
+                    is not None
+                ):
+                    self._save_partial_targets()
             self.results[body.requestId] = (signature, payload)
             while len(self.results) > 512:
                 self.results.popitem(last=False)
@@ -1462,6 +1631,8 @@ class LiveTrading:
             if position_rows is None or order_rows is None:
                 return
             self._promote_pending_break_even_triggers(prefix, position_rows, order_rows)
+            if self._promote_pending_targets(prefix, position_rows, order_rows):
+                self.cached = None
             changed = False
             for position in position_rows:
                 key = (*prefix, int(position.ticket))
@@ -1551,11 +1722,16 @@ class LiveTrading:
                             "Broker partially filled this target. Review MT5 before resuming."
                         )
                     else:
-                        self.targets[key] = [
+                        remaining_levels = [
                             level
                             for level in self.targets.get(key, [])
                             if level["id"] != target["id"]
                         ]
+                        if remaining_levels:
+                            self.targets[key] = remaining_levels
+                        else:
+                            self.targets.pop(key, None)
+                    self._save_partial_targets()
                     self.cached = None
             except Exception as error:
                 with self.lock.background():

@@ -802,4 +802,47 @@ mod tests {
         assert_eq!(paper.submit(Command::Place(order)), Err(Refusal::NoPrice));
         assert!(paper.snapshot().positions.is_empty());
     }
+
+    #[test]
+    fn pending_limit_partial_tp_survives_pre_fill_touch_and_executes_after_fill() {
+        let mut paper = ReplayPaper::default();
+        advance(&mut paper, 1000, 100.0);
+        let mut order = ticket(true, Kind::Limit, Some(95.0));
+        order.lots = 1.0;
+        order.stop_loss = Some(90.0);
+        order.take_profit = Some(115.0);
+        paper.submit(Command::Place(order)).unwrap();
+        let order_id = paper.snapshot().orders[0].ticket;
+        paper
+            .submit(Command::SetPartialTargets(
+                order_id,
+                vec![PartialTarget {
+                    id: "tp-1".into(),
+                    price: 102.0,
+                    quantity: 0.4,
+                }],
+            ))
+            .unwrap();
+
+        // Price rises above partial TP (102.0) BEFORE the Limit order at 95.0 fills:
+        // must NOT trigger and must NOT delete the partial TP!
+        advance(&mut paper, 1060, 105.0);
+        assert!(paper.snapshot().positions.is_empty());
+        assert_eq!(paper.snapshot().orders.len(), 1);
+        assert_eq!(paper.snapshot().orders[0].partial_take_profits.len(), 1);
+
+        // Price drops to 93.5 (ask <= 95.0) -> Limit order fills and inherits partial TP.
+        advance(&mut paper, 1120, 93.5);
+        assert!(paper.snapshot().orders.is_empty());
+        assert_eq!(paper.snapshot().positions.len(), 1);
+        assert_eq!(paper.snapshot().positions[0].partial_take_profits.len(), 1);
+
+        // Price now rises to 103.0 -> Partial TP executes 0.4 lots, leaving 0.6 lots open.
+        advance(&mut paper, 1180, 103.0);
+        assert_eq!(paper.snapshot().positions.len(), 1);
+        assert!((paper.snapshot().positions[0].quantity - 0.6).abs() < 1e-6);
+        assert!(paper.snapshot().positions[0]
+            .partial_take_profits
+            .is_empty());
+    }
 }

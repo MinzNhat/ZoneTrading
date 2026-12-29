@@ -6,6 +6,17 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-29
+
+### Added
+
+- **Partial TP for Pending Limit & Stop Orders**: enabled adding, editing, dragging, and clearing Partial TP levels on pending Limit and Stop orders across the chart quick-edit sheet, chart level drag controls, Live MT5 Core, Paper broker, and Replay mode.
+- **Persistent Pending Partial TP Promotion**: persisted `targets` and `pending_targets` across Core restarts (`partial_targets.json`), validated pending levels against the order's entry price rather than current market Bid/Ask, guaranteed unfilled Limit/Stop partial TPs are never triggered or deleted if price touches a TP level before fill, and automatically promoted them to the filled position (both Hedging exact-ticket and Netting new-ticket fills) in both snapshot decoration and the background monitor loop.
+
+### Fixed
+
+- **Zoni / MCP Default Drawing Font Size**: lowered `DEFAULT_ZONI_FONT_SIZE` from `9px` to `7px` for cleaner AI-authored chart labels.
+
 ## [1.0.0] - 2026-12-29
 
 First public open-source release of ZoneTrading (Windows, Web, Android via Windows host, and self-hosted Core + MT5 Connector).

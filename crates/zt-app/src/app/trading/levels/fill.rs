@@ -281,12 +281,33 @@ impl App {
                 ..base.clone()
             });
         }
+        let allocated_partial_lots: f64 = one
+            .partial_take_profits
+            .iter()
+            .filter(|t| t.quantity > 0.0)
+            .map(|t| t.quantity)
+            .sum();
+        let remaining_tp_lots = (one.quantity - allocated_partial_lots).max(0.0);
         if let Some(target) = one.take_profit {
+            let tp_title = if allocated_partial_lots > 0.0 {
+                format!("TP {:.2}", remaining_tp_lots)
+            } else {
+                "TP".into()
+            };
+            let tp_per_price = spec.map_or(0.0, |spec| {
+                spec.value_per_price
+                    * if allocated_partial_lots > 0.0 {
+                        remaining_tp_lots
+                    } else {
+                        one.quantity
+                    }
+            });
             levels.push(TradeLevel {
                 field: LevelField::TakeProfit,
                 price: target,
+                per_price: tp_per_price,
                 colour: look.up,
-                title: "TP".into(),
+                title: tp_title,
                 ..base.clone()
             });
         }
@@ -305,10 +326,12 @@ impl App {
             .filter(|t| t.quantity > 0.0)
             .enumerate()
         {
+            let part_per_price = spec.map_or(0.0, |spec| spec.value_per_price * partial.quantity);
             levels.push(TradeLevel {
                 field: LevelField::PartialTp,
                 partial_id: Some(partial.id.clone()),
                 price: partial.price,
+                per_price: part_per_price,
                 colour: look.up,
                 title: format!("TP{} {:.2}", idx + 1, partial.quantity),
                 ..base.clone()
