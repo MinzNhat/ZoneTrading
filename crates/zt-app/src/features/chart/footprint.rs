@@ -1238,7 +1238,7 @@ impl CandleChart {
             return;
         }
         if zt_application::direct_feed::heatmap_depth_url(&self.symbol_id).is_none() {
-            // Show unobtrusive bottom-left pill when Heatmap (Beta) is enabled on a source
+            // Show unobtrusive bottom-left pill when Heatmap is enabled on a source
             // without live order-book depth (e.g. VN Stocks or MT5 without depth).
             let msg = self.locale.text(Message::HeatmapNoData);
             let tw = self.paint.measure(cx, msg, 10.5, Weight::Regular).x;

@@ -294,7 +294,6 @@ fn icon(page: Page) -> Icon {
         Page::Account => Icon::User,
         Page::Server => Icon::Server,
         Page::Mt5 => Icon::Activity,
-        Page::Sources => Icon::Database,
         Page::Users => Icon::Users,
         Page::Share => Icon::Share,
         Page::Apps => Icon::Phone,

@@ -745,7 +745,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "set_chart_setting",
-            description: "Change one chart setting the way the person would in Chart settings. Bubble (`bubble.show`, `bubble.*`), Footprint (`footprint.show`, `footprint.*`), and Heatmap (Beta) (`heatmap.show`, `heatmap.palette`, `heatmap.contrast`, `heatmap.threshold`, `heatmap.opacity`, `heatmap.extendRight`, `heatmap.showDom`) are three completely separate tabs and can be toggled ON/OFF independently to mix in any combination at any layer (`all`, `symbol`, or `symbol_timeframe`). `scope` all writes it for every chart, symbol for every chart of this chart's symbol, symbol_timeframe for this symbol at this timeframe only; get_chart_settings says which a key allows. A null `value` resets it to follow the layer under it. Call once per setting.",
+            description: "Change one chart setting the way the person would in Chart settings. Bubble (`bubble.show`, `bubble.*`), Footprint (`footprint.show`, `footprint.*`), and Heatmap (`heatmap.show`, `heatmap.palette`, `heatmap.contrast`, `heatmap.threshold`, `heatmap.opacity`, `heatmap.extendRight`, `heatmap.showDom`) are three completely separate tabs and can be toggled ON/OFF independently to mix in any combination at any layer (`all`, `symbol`, or `symbol_timeframe`). `scope` all writes it for every chart, symbol for every chart of this chart's symbol, symbol_timeframe for this symbol at this timeframe only; get_chart_settings says which a key allows. A null `value` resets it to follow the layer under it. Call once per setting.",
             schema: object(
                 json!({
                     "key": { "type": "string", "enum": keys },

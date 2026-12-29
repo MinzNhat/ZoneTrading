@@ -813,6 +813,8 @@ pub struct MarketMapPage {
     locale: Locale,
     #[rust]
     api_base: String,
+    #[rust]
+    bearer: Option<String>,
 }
 
 impl MarketMapPage {
@@ -821,7 +823,9 @@ impl MarketMapPage {
             self.transport.cancel(cx, old);
         }
         self.body_buf.clear();
-        let call = self.market.build_call(&self.api_base);
+        let call = self
+            .market
+            .build_call(&self.api_base, self.bearer.as_deref());
         self.in_flight = Some(self.transport.start(cx, call));
         self.loading = self.all_tiles.is_empty();
         self.error = false;
@@ -1224,26 +1228,31 @@ impl Widget for MarketMapPage {
     }
 }
 
+/// Host configuration passed into [`MarketMapPageRef::show`].
+pub struct MarketMapHost<'a> {
+    /// Base URL of the Core API (empty on same-origin Web).
+    pub api_base: &'a str,
+    /// Optional Bearer token for authenticated Core `/api/market/map/*` requests.
+    pub bearer: Option<&'a str>,
+    /// Whether the host offers `vn-stock`.
+    pub allow_vn: bool,
+    /// Whether the host offers `us-stock`.
+    pub allow_us: bool,
+}
+
 impl MarketMapPageRef {
     /// Activates or deactivates the Market Map page and refreshes its localized controls.
-    pub fn show(
-        &self,
-        cx: &mut Cx,
-        active: bool,
-        locale: Locale,
-        api_base: &str,
-        allow_vn: bool,
-        allow_us: bool,
-    ) {
+    pub fn show(&self, cx: &mut Cx, active: bool, locale: Locale, host: MarketMapHost<'_>) {
         if let Some(mut page) = self.borrow_mut() {
             let became_active = active && !page.active;
             page.active = active;
             page.locale = locale;
-            page.api_base = api_base.trim_end_matches('/').to_string();
-            page.allow_vn = allow_vn;
-            page.allow_us = allow_us;
-            let disallowed = (page.market == MapMarket::VnStocks && !allow_vn)
-                || (page.market == MapMarket::UsStocks && !allow_us);
+            page.api_base = host.api_base.trim_end_matches('/').to_string();
+            page.bearer = host.bearer.map(str::to_string);
+            page.allow_vn = host.allow_vn;
+            page.allow_us = host.allow_us;
+            let disallowed = (page.market == MapMarket::VnStocks && !host.allow_vn)
+                || (page.market == MapMarket::UsStocks && !host.allow_us);
             if disallowed {
                 page.market = MapMarket::CryptoFutures;
                 page.all_tiles.clear();

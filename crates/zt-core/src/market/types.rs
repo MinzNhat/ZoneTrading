@@ -137,7 +137,7 @@ pub enum ChartKind {
     Bubble,
     /// Order-flow footprint ladder from Core's `/api/market/footprint`.
     Footprint,
-    /// Bookmap-style live Liquidity Heatmap (Beta).
+    /// Bookmap-style live Liquidity Heatmap.
     Heatmap,
 }
 impl ChartKind {

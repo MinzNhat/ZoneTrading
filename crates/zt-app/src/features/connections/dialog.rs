@@ -492,7 +492,15 @@ impl ConnectionsDialog {
         self.view.zt_button(cx, ids!(close)).set_tooltip(cx, close);
         let guide = self.locale.text(Message::Guide);
         self.view.zt_button(cx, ids!(guide)).set_tooltip(cx, guide);
-        self.show_sources(cx, state.sources.unwrap_or_default());
+        let own = state.own.map_or(&[][..], |own| own.connectors.as_slice());
+        let mt5_ready = own.iter().any(|c| {
+            let is_data = c
+                .account
+                .as_ref()
+                .is_some_and(|a| a.login == 0 && a.server.trim().is_empty());
+            !is_data && c.health() == Health::Ready
+        });
+        self.show_sources(cx, state.sources.unwrap_or_default(), mt5_ready);
 
         if !CAN_ADD {
             self.set(cx, ids!(promo_text), Message::OwnTerminalPhone);
@@ -507,7 +515,6 @@ impl ConnectionsDialog {
             self.set(cx, ids!(step_get.text), Message::StepProgramMissing);
         }
         let apps = state.apps;
-        let own = state.own.map_or(&[][..], |own| own.connectors.as_slice());
         let parts: [(&[LiveId], bool); 11] = [
             (ids!(own_part), state.signed_in && !own.is_empty()),
             // With the manager inside this app nothing has to be installed or linked by hand.
@@ -794,7 +801,7 @@ impl ConnectionsDialog {
         }
     }
 
-    fn show_sources(&self, cx: &mut Cx, sources: &[Source]) {
+    fn show_sources(&self, cx: &mut Cx, sources: &[Source], mt5_ready: bool) {
         for (index, id) in SHARED.into_iter().enumerate() {
             let source = sources.get(index);
             self.view
@@ -803,7 +810,8 @@ impl ConnectionsDialog {
             let Some(source) = source else {
                 continue;
             };
-            let (message, tone) = if source.available() {
+            let ready = source.available() || (source.id == "mt5" && mt5_ready);
+            let (message, tone) = if ready {
                 (Message::SourceReady, Tone::Positive)
             } else {
                 (Message::SourceOff, Tone::Muted)

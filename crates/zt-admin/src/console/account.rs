@@ -89,65 +89,6 @@ impl Console {
         blocks.push(Block::Buttons(String::new(), vec![manage, out]));
     }
 
-    pub(super) fn member_sources(&self, blocks: &mut Vec<Block>) {
-        let member = self.get("member");
-        let signed = member["signedIn"] == json!(true);
-        blocks.push(Block::Note(self.own(Own::LinkSourcesWhy), Tone::Muted));
-        if let Some(code) = member["problem"].as_str().filter(|code| !code.is_empty()) {
-            blocks.push(Block::Note(self.member_text(code), Tone::Error));
-        }
-        if !signed {
-            blocks.push(Block::Note(
-                self.own(Own::LinkSourcesNeedSignIn),
-                Tone::Warning,
-            ));
-            blocks.push(Block::Buttons(
-                String::new(),
-                vec![Press::new("goto|account", self.own(Own::LinkGoAccount)).primary()],
-            ));
-        }
-        let Some(sources) = member["sources"].as_array() else {
-            return;
-        };
-        for source in sources {
-            let id = source["id"].as_str().unwrap_or_default();
-            let name = source["name"].as_str().unwrap_or(id);
-            let on = source["on"].as_bool().unwrap_or(false);
-            let auto_start = source["autoStart"].as_bool().unwrap_or(false);
-            let (state_text, state_tone) = match source["state"].as_str() {
-                Some("online") => (Own::LinkedState, Tone::Positive),
-                Some("connecting" | "waiting") => (Own::StateStarting, Tone::Warning),
-                Some("refused") => (Own::StateError, Tone::Error),
-                _ => (Own::StateOff, Tone::Muted),
-            };
-            blocks.push(Block::Fact(
-                name.to_string(),
-                self.own(state_text),
-                state_tone,
-            ));
-            let toggle = if on {
-                Press::new(format!("member.source_off|{id}"), self.own(Own::LinkOff))
-            } else {
-                Press::new(format!("member.source_on|{id}"), self.own(Own::LinkOn)).primary()
-            };
-            let auto = if auto_start {
-                Press::new(
-                    format!("member.source_auto_off|{id}"),
-                    self.own(Own::LinkSourceAutoOn),
-                )
-            } else {
-                Press::new(
-                    format!("member.source_auto_on|{id}"),
-                    self.own(Own::LinkSourceAutoOff),
-                )
-            };
-            blocks.push(Block::Buttons(
-                String::new(),
-                vec![toggle.enabled(signed), auto],
-            ));
-        }
-    }
-
     fn member_text(&self, code: &str) -> String {
         let key = format!("member.{code}");
         let text = self.t(&key);

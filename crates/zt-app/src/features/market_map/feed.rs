@@ -15,9 +15,9 @@ pub enum MapMarket {
 }
 
 impl MapMarket {
-    pub fn build_call(self, api_base: &str) -> HttpCall {
+    pub fn build_call(self, api_base: &str, bearer: Option<&str>) -> HttpCall {
         let base = api_base.trim_end_matches('/');
-        match self {
+        let mut call = match self {
             Self::CryptoFutures => HttpCall::get(
                 "https://fapi.binance.com/fapi/v1/ticker/24hr".to_string(),
                 MAX_FEED_BYTES,
@@ -28,7 +28,14 @@ impl MapMarket {
             ),
             Self::VnStocks => HttpCall::get(format!("{base}/api/market/map/vn"), MAX_FEED_BYTES),
             Self::UsStocks => HttpCall::get(format!("{base}/api/market/map/us"), MAX_FEED_BYTES),
+        };
+        if matches!(self, Self::VnStocks | Self::UsStocks) {
+            if let Some(tok) = bearer.filter(|t| !t.is_empty()) {
+                call.headers
+                    .push(("Authorization", format!("Bearer {tok}")));
+            }
         }
+        call
     }
 
     pub fn parse(self, body: &[u8]) -> Vec<MapTile> {
@@ -413,5 +420,13 @@ mod tests {
         assert_eq!(us[0].symbol_id, "us-stock:AAPL");
         assert_eq!(us[0].sector, "Hardware & Chips");
         assert_eq!(us[1].sector, "Software & Cloud");
+
+        let us_call = MapMarket::UsStocks.build_call("http://127.0.0.1:3020", Some("tok123"));
+        assert!(us_call
+            .headers
+            .iter()
+            .any(|(k, v)| *k == "Authorization" && v == "Bearer tok123"));
+        let bin_call = MapMarket::CryptoFutures.build_call("http://127.0.0.1:3020", Some("tok123"));
+        assert!(bin_call.headers.is_empty());
     }
 }

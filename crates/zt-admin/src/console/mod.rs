@@ -31,8 +31,6 @@ pub enum Page {
     #[default]
     Server,
     Mt5,
-    /// Built-in public market data sources managed by the user's Connector (e.g. VN Stocks).
-    Sources,
     Users,
     Share,
     Apps,
@@ -54,7 +52,6 @@ impl Page {
         match name {
             "account" => Self::Account,
             "mt5" => Self::Mt5,
-            "sources" => Self::Sources,
             "users" => Self::Users,
             "share" => Self::Share,
             _ => Self::Apps,
@@ -172,7 +169,6 @@ impl Console {
             Page::Account => self.own(Own::LinkPage),
             Page::Server => self.t("tab.server"),
             Page::Mt5 => self.t("tab.mt5"),
-            Page::Sources => self.own(Own::LinkSources),
             Page::Users => self.t("tab.users"),
             Page::Share => self.t("tab.share"),
             Page::Apps => self.own(Own::Apps),
@@ -242,7 +238,6 @@ impl Console {
             Page::Account => self.link(&mut blocks),
             Page::Server => self.server(&mut blocks),
             Page::Mt5 => self.mt5(&mut blocks),
-            Page::Sources => self.member_sources(&mut blocks),
             Page::Users => self.users(&mut blocks),
             Page::Share => self.share(&mut blocks),
             Page::Apps => self.apps(&mut blocks),
@@ -451,7 +446,7 @@ impl Console {
             (Some(Step::SignIn | Step::Code), _) => &["member"],
             (Some(_), _) => &[],
             (None, Page::Server | Page::Logs) => &["logs"],
-            (None, Page::Account | Page::Sources) => &["member"],
+            (None, Page::Account) => &["member"],
             (None, Page::Mt5) if self.product == Product::Connector => &["mt5_list", "member"],
             (None, Page::Mt5) => &["mt5_list"],
             (None, Page::Users) => &["users"],

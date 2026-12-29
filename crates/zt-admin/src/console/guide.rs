@@ -122,8 +122,8 @@ impl Console {
         let member = self.product == Product::Connector;
         let linked = self.get("member")["signedIn"] == json!(true);
         let lines = match self.page {
-            Page::Account | Page::Sources if linked => LINKED,
-            Page::Account | Page::Sources => SIGN_IN,
+            Page::Account if linked => LINKED,
+            Page::Account => SIGN_IN,
             Page::Server => SERVER,
             Page::Mt5 => MT5,
             Page::Users => USERS,
