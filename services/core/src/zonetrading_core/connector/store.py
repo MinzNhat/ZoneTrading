@@ -98,13 +98,33 @@ def add(
     connector_id = uuid4().hex[:12]
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     created = datetime.now(UTC).isoformat()
+    limit = MAX_COMPUTERS if kind == "pc" else MAX_PER_USER
     with _connection() as db:
         db.execute("BEGIN IMMEDIATE")
         count = db.execute(
             "SELECT COUNT(*) FROM user_connectors WHERE user_id=? AND kind=?",
             (user_id, kind),
         ).fetchone()[0]
-        if count >= (MAX_COMPUTERS if kind == "pc" else MAX_PER_USER):
+        if count >= limit and kind == "pc":
+            # Orphaned PC entries (no child MT5 accounts) are invisible in Accounts & MT5,
+            # so prune the oldest empty ones before rejecting a new sign-in.
+            db.execute(
+                "DELETE FROM user_connectors WHERE id IN ("
+                "  SELECT p.id FROM user_connectors p"
+                "  WHERE p.user_id=? AND p.kind='pc'"
+                "    AND NOT EXISTS ("
+                "      SELECT 1 FROM user_connectors c WHERE c.parent = p.id"
+                "    )"
+                "  ORDER BY p.created_at ASC"
+                "  LIMIT ?"
+                ")",
+                (user_id, count - limit + 1),
+            )
+            count = db.execute(
+                "SELECT COUNT(*) FROM user_connectors WHERE user_id=? AND kind=?",
+                (user_id, kind),
+            ).fetchone()[0]
+        if count >= limit:
             return None
         db.execute(
             "INSERT INTO user_connectors"
