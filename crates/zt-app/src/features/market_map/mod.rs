@@ -343,11 +343,9 @@ impl Widget for MarketMapCanvas {
                     self.redraw(cx);
                 }
             }
-            Hit::FingerUp(up) if up.is_over => {
-                if self.clickable {
-                    if let Some(hit) = self.hit_tile(up.abs) {
-                        cx.widget_action(self.uid, MarketMapAction::OpenSymbol(hit.symbol_id));
-                    }
+            Hit::FingerUp(up) if up.is_over && self.clickable => {
+                if let Some(hit) = self.hit_tile(up.abs) {
+                    cx.widget_action(self.uid, MarketMapAction::OpenSymbol(hit.symbol_id));
                 }
             }
             _ => {}
