@@ -6,6 +6,12 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-29
+
+### Fixed
+
+- **ZoneTrading Admin Auto-Updater**: removed the redundant `User-Agent` header in `Updates::ask` that Makepad's Windows `blocking_http` rejected as a reserved header, restoring automatic GitHub Release update checks on Windows.
+
 ## [1.0.1] - 2026-12-29
 
 ### Added
