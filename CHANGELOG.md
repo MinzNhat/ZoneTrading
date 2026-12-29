@@ -6,6 +6,17 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-29
+
+### Fixed
+
+- **Market Map VN & US Stocks Authentication (`401`)**: attached the signed-in session's Bearer token to Core `/api/market/map/{vn,us}` requests (never to Binance) and switched Core market-map fetches to IPv4-preferred transport, resolving `401 Unauthorized` when guest access is disabled.
+- **Connections Dialog MT5 Status**: lit up the `MetaTrader 5` pill under *Data sources of this server* as green **Ready** whenever the user's own MT5 Connector is connected.
+
+### Changed
+
+- **Cleanup & Tests**: removed unused `Page::Sources` dead code in `zt-admin`, removed leftover `Heatmap (Beta)` labels in MCP/docs, and added unit tests for `UsStockProvider` (`services/core/tests/market/test_us_provider.py`).
+
 ## [1.0.7] - 2026-12-29
 
 ### Fixed

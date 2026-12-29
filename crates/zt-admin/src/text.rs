@@ -142,12 +142,6 @@ own! {
     LinkCard: "Kết nối với ZoneTrading", "Link to ZoneTrading";
     LinkOn: "Bật kết nối", "Turn the link on";
     LinkOff: "Tắt kết nối", "Turn the link off";
-    LinkSources: "Nguồn dữ liệu", "Data sources";
-    LinkSourcesWhy: "Bật nguồn dữ liệu công khai trên máy này để xem trên Web, app và điện thoại mà không cần máy chủ chính bật.", "Switch public market data sources on here to view them on Web, desktop and phone without needing the host to enable them.";
-    LinkSourcesNeedSignIn: "Hãy nối tài khoản ở tab Tài khoản trước để bật và chia sẻ các nguồn dữ liệu này.", "Link your account on the Account tab first to turn on and share these data sources.";
-    LinkGoAccount: "Đi tới Tài khoản", "Go to Account";
-    LinkSourceAutoOn: "Tự bật khi mở: Đang bật", "Auto-start on launch: On";
-    LinkSourceAutoOff: "Tự bật khi mở: Đang tắt", "Auto-start on launch: Off";
     QuitMember: "Đóng Connector thì MT5 của bạn sẽ ngoại tuyến trên Web, app và điện thoại.", "Closing the Connector takes your MT5 offline on the Web, app and phone.";
     QuitMemberGo: "Đóng", "Close";
     TakenMember: "ZoneTrading Connector đang chạy ở một cửa sổ khác.", "ZoneTrading Connector is already running in another window.";

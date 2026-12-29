@@ -66,17 +66,17 @@ impl App {
         let market_map = self.page == Page::MarketMap;
         let news_page = self.page == Page::News;
         let api_base = self.auth.server_address();
+        let bearer = self.auth.bearer();
         let kinds = self.market.source_kinds();
-        let allow_vn = kinds.iter().any(|s| s == "vn-stock");
-        let allow_us = kinds.iter().any(|s| s == "us-stock");
-        self.ui.market_map_page(cx, ids!(market_map_page)).show(
-            cx,
-            market_map,
-            self.locale,
-            &api_base,
-            allow_vn,
-            allow_us,
-        );
+        let host = crate::features::market_map::MarketMapHost {
+            api_base: &api_base,
+            bearer: bearer.as_deref(),
+            allow_vn: kinds.iter().any(|s| s == "vn-stock"),
+            allow_us: kinds.iter().any(|s| s == "us-stock"),
+        };
+        self.ui
+            .market_map_page(cx, ids!(market_map_page))
+            .show(cx, market_map, self.locale, host);
         self.ui
             .news_page(cx, ids!(news_page))
             .show(cx, news_page, self.locale, &self.trading.news);

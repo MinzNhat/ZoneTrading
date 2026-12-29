@@ -45,11 +45,13 @@ _MAP_UA = (
 def _fetch_json_url(url: str, extra_headers: dict[str, str] | None = None) -> Any:
     if not url.startswith("https://"):
         raise ValueError("Market map URL must use HTTPS")
+    from zonetrading_core.assistant.chart_assistant_transport import provider_urlopen
+
     headers = {"User-Agent": _MAP_UA, "Accept": "application/json"}
     if extra_headers:
         headers.update(extra_headers)
     req = urllib.request.Request(url, headers=headers)  # noqa: S310
-    with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+    with provider_urlopen(req, 10) as resp:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
@@ -951,7 +953,10 @@ def build_market_router(registry: MarketDataRegistry) -> APIRouter:
         raise HTTPException(404, "Logo unavailable")
 
     @router.get("/map/{market}")
-    def market_map(market: str) -> dict[str, Any]:
+    def market_map(
+        market: str,
+        _principal: Principal = Depends(market_principal),
+    ) -> dict[str, Any]:
         key = market.strip().lower()
         if key not in ("vn", "us"):
             raise HTTPException(404, "Unknown market map")
