@@ -1,6 +1,6 @@
 [project]
 name = "zonetrading-core"
-version = "1.0.9"
+version = "1.0.10"
 description = "ZoneTrading self-host server: accounts, documents, market data, MT5 relay and MCP."
 license = "AGPL-3.0-only"
 requires-python = ">=3.11"

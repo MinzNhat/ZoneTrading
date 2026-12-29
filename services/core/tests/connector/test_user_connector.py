@@ -138,6 +138,30 @@ class ConnectorRoutesAndStoreTests(unittest.TestCase):
         removed = self.client.delete(f"/api/connector/{mt5_id}", headers=self.member_headers)
         self.assertEqual(removed.status_code, 204)
 
+    def test_orphaned_pc_entries_do_not_block_new_computer_link(self) -> None:
+        from zonetrading_core.connector import store
+
+        # Fill up MAX_COMPUTERS with empty PCs (invisible in Accounts & MT5).
+        pcs = [store.add(self.member.user_id, f"PC-{i}", "pc") for i in range(store.MAX_COMPUTERS)]
+        self.assertTrue(all(p is not None for p in pcs))
+        # Linking another PC prunes the oldest orphaned PC instead of returning None.
+        extra = store.add(self.member.user_id, "PC-new", "pc")
+        self.assertIsNotNone(extra)
+
+        # If every PC has an active MT5 child, the limit still applies until one is removed.
+        fresh_user = user_access.create_user("full@example.com", "full-pass-123")
+        children: list[str] = []
+        for i in range(store.MAX_COMPUTERS):
+            pc = store.add(fresh_user.user_id, f"Busy-{i}", "pc")
+            assert pc is not None
+            child = store.add(fresh_user.user_id, f"MT5-{i}", "mt5", pc[0])
+            assert child is not None
+            children.append(child[0])
+        self.assertIsNone(store.add(fresh_user.user_id, "Busy-extra", "pc"))
+        # Removing one visible MT5 account frees its PC on the next link.
+        self.assertTrue(store.remove(fresh_user.user_id, children[0]))
+        self.assertIsNotNone(store.add(fresh_user.user_id, "Busy-extra", "pc"))
+
 
 class HubTests(unittest.IsolatedAsyncioTestCase):
     async def test_hub_ask_offline_and_round_trip(self) -> None:

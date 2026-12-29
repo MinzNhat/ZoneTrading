@@ -6,6 +6,11 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.10] - 2026-12-30
+
+### Fixed
+- **Connector sign-in lockout**: Automatically prune orphaned computer (`pc`) records with no linked MT5 accounts when reaching `MAX_COMPUTERS`, so users never hit *"Connection limit reached. Remove an old connection in Accounts & MT5 first."* while Accounts & MT5 is empty.
+
 ## [1.0.9] - 2026-12-29
 
 ### Fixed
