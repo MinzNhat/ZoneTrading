@@ -435,8 +435,8 @@ impl ChartSettingsDialog {
     fn layer(&self) -> Layer {
         match self.level {
             Level::General => Layer::General,
-            Level::Symbol => Layer::Symbol(self.symbol.clone()),
-            Level::Timeframe => Layer::Pair(self.symbol.clone(), self.timeframe_name()),
+            Level::Symbol => Layer::symbol(&self.symbol),
+            Level::Timeframe => Layer::pair(&self.symbol, self.timeframe_name()),
         }
     }
 
@@ -464,8 +464,8 @@ impl ChartSettingsDialog {
     }
 
     /// The layers of the open chart, strongest first, and the place of the edited one.
-    fn chain(&self) -> Option<([Layer; 3], usize)> {
-        let chain = Layer::chain(&self.symbol, self.timeframe?);
+    fn chain(&self) -> Option<(Vec<Layer>, usize)> {
+        let chain = Layer::chain_for(&self.symbol, self.timeframe?);
         let at = chain.iter().position(|layer| *layer == self.layer())?;
         Some((chain, at))
     }
@@ -496,14 +496,37 @@ impl ChartSettingsDialog {
         own(key).unwrap_or_else(|| theme_colour(key, &self.theme.palette(), own(Key::Background)))
     }
 
+    fn legacy_layer(&self) -> Option<Layer> {
+        let canonical = self.layer();
+        let raw = match self.level {
+            Level::General => return None,
+            Level::Symbol => Layer::Symbol(self.symbol.clone()),
+            Level::Timeframe => Layer::Pair(self.symbol.clone(), self.timeframe_name()),
+        };
+        (raw != canonical).then_some(raw)
+    }
+
     fn change(&mut self, cx: &mut Cx, changes: Vec<(Key, Option<Value>)>) {
         let layer = self.layer();
-        let changes: Vec<Change> = changes
-            .into_iter()
-            .filter_map(|(key, value)| self.settings.set(&layer, key, value))
-            .collect();
-        if !changes.is_empty() {
-            cx.widget_action(self.widget_uid(), SettingsAction::Changed(changes));
+        let legacy = self.legacy_layer();
+        let mut applied = Vec::new();
+        for (key, value) in changes {
+            let clearing = value.is_none();
+            if let Some(one) = self.settings.set(&layer, key, value) {
+                applied.push(one);
+            }
+            if clearing {
+                if let Some(legacy_layer) = legacy.as_ref() {
+                    if self.settings.own(legacy_layer, key).is_some() {
+                        if let Some(one) = self.settings.set(legacy_layer, key, None) {
+                            applied.push(one);
+                        }
+                    }
+                }
+            }
+        }
+        if !applied.is_empty() {
+            cx.widget_action(self.widget_uid(), SettingsAction::Changed(applied));
             self.refresh(cx);
         }
     }
@@ -626,7 +649,7 @@ impl ChartSettingsDialog {
         cx: &mut Cx,
         id: LiveId,
         row: &Row,
-        (chain, at): (&[Layer; 3], usize),
+        (chain, at): (&[Layer], usize),
         fresh: bool,
     ) {
         let holds = |layer: &Layer| {

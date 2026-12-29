@@ -261,8 +261,8 @@ impl App {
             .map_or(open.timeframe, |one| one.timeframe);
         let scope = match layer {
             SettingLayer::All => SettingScope::General,
-            SettingLayer::Symbol => SettingScope::Symbol(symbol),
-            SettingLayer::Timeframe => SettingScope::Pair(symbol, timeframe.as_str()),
+            SettingLayer::Symbol => SettingScope::symbol(&symbol),
+            SettingLayer::Timeframe => SettingScope::pair(&symbol, timeframe.as_str()),
         };
         let change = SettingChange {
             scope,

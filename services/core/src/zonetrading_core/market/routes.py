@@ -93,28 +93,269 @@ def _load_vn_market_map() -> list[dict[str, Any]]:
     return tiles[:200]
 
 
-def _load_us_market_map() -> list[dict[str, Any]]:
-    seen: set[str] = set()
+_US_FALLBACK_SYMBOLS: tuple[tuple[str, str], ...] = (
+    # Technology (35)
+    ("AAPL", "Technology"),
+    ("MSFT", "Technology"),
+    ("ORCL", "Technology"),
+    ("CRM", "Technology"),
+    ("ADBE", "Technology"),
+    ("CSCO", "Technology"),
+    ("ACN", "Technology"),
+    ("IBM", "Technology"),
+    ("INTU", "Technology"),
+    ("NOW", "Technology"),
+    ("PLTR", "Technology"),
+    ("PANW", "Technology"),
+    ("CRWD", "Technology"),
+    ("ANET", "Technology"),
+    ("SNPS", "Technology"),
+    ("CDNS", "Technology"),
+    ("ADSK", "Technology"),
+    ("FTNT", "Technology"),
+    ("WDAY", "Technology"),
+    ("ROP", "Technology"),
+    ("MSI", "Technology"),
+    ("FICO", "Technology"),
+    ("DELL", "Technology"),
+    ("APH", "Technology"),
+    ("TEL", "Technology"),
+    ("GLW", "Technology"),
+    ("IT", "Technology"),
+    ("CTSH", "Technology"),
+    ("HPQ", "Technology"),
+    ("HPE", "Technology"),
+    ("DDOG", "Technology"),
+    ("NET", "Technology"),
+    ("SNOW", "Technology"),
+    ("TEAM", "Technology"),
+    ("SHOP", "Technology"),
+    # Semiconductors (18)
+    ("NVDA", "Semiconductors"),
+    ("AVGO", "Semiconductors"),
+    ("TSM", "Semiconductors"),
+    ("AMD", "Semiconductors"),
+    ("QCOM", "Semiconductors"),
+    ("TXN", "Semiconductors"),
+    ("MU", "Semiconductors"),
+    ("AMAT", "Semiconductors"),
+    ("LRCX", "Semiconductors"),
+    ("KLAC", "Semiconductors"),
+    ("ADI", "Semiconductors"),
+    ("INTC", "Semiconductors"),
+    ("ASML", "Semiconductors"),
+    ("ARM", "Semiconductors"),
+    ("MRVL", "Semiconductors"),
+    ("NXPI", "Semiconductors"),
+    ("MPWR", "Semiconductors"),
+    ("ON", "Semiconductors"),
+    # Communication (14)
+    ("GOOGL", "Communication"),
+    ("META", "Communication"),
+    ("NFLX", "Communication"),
+    ("DIS", "Communication"),
+    ("TMUS", "Communication"),
+    ("VZ", "Communication"),
+    ("T", "Communication"),
+    ("CMCSA", "Communication"),
+    ("SPOT", "Communication"),
+    ("CHTR", "Communication"),
+    ("EA", "Communication"),
+    ("TTWO", "Communication"),
+    ("WBD", "Communication"),
+    ("LYV", "Communication"),
+    # Consumer Discretionary (24)
+    ("AMZN", "Consumer"),
+    ("TSLA", "Consumer"),
+    ("HD", "Consumer"),
+    ("MCD", "Consumer"),
+    ("BKNG", "Consumer"),
+    ("TJX", "Consumer"),
+    ("LOW", "Consumer"),
+    ("UBER", "Consumer"),
+    ("NKE", "Consumer"),
+    ("SBUX", "Consumer"),
+    ("CMG", "Consumer"),
+    ("ABNB", "Consumer"),
+    ("MAR", "Consumer"),
+    ("HLT", "Consumer"),
+    ("ORLY", "Consumer"),
+    ("AZO", "Consumer"),
+    ("ROST", "Consumer"),
+    ("GM", "Consumer"),
+    ("F", "Consumer"),
+    ("DHI", "Consumer"),
+    ("LEN", "Consumer"),
+    ("RCL", "Consumer"),
+    ("DASH", "Consumer"),
+    ("MELI", "Consumer"),
+    # Financials (28)
+    ("JPM", "Financials"),
+    ("V", "Financials"),
+    ("MA", "Financials"),
+    ("BAC", "Financials"),
+    ("WFC", "Financials"),
+    ("GS", "Financials"),
+    ("MS", "Financials"),
+    ("BLK", "Financials"),
+    ("AXP", "Financials"),
+    ("C", "Financials"),
+    ("SCHW", "Financials"),
+    ("SPGI", "Financials"),
+    ("PGR", "Financials"),
+    ("CB", "Financials"),
+    ("MMC", "Financials"),
+    ("ICE", "Financials"),
+    ("CME", "Financials"),
+    ("KKR", "Financials"),
+    ("BX", "Financials"),
+    ("APO", "Financials"),
+    ("MCO", "Financials"),
+    ("AON", "Financials"),
+    ("USB", "Financials"),
+    ("PNC", "Financials"),
+    ("TFC", "Financials"),
+    ("COF", "Financials"),
+    ("PYPL", "Financials"),
+    ("COIN", "Financials"),
+    # Healthcare (24)
+    ("LLY", "Healthcare"),
+    ("UNH", "Healthcare"),
+    ("JNJ", "Healthcare"),
+    ("ABBV", "Healthcare"),
+    ("MRK", "Healthcare"),
+    ("TMO", "Healthcare"),
+    ("ABT", "Healthcare"),
+    ("ISRG", "Healthcare"),
+    ("AMGN", "Healthcare"),
+    ("DHR", "Healthcare"),
+    ("PFE", "Healthcare"),
+    ("BSX", "Healthcare"),
+    ("SYK", "Healthcare"),
+    ("VRTX", "Healthcare"),
+    ("GILD", "Healthcare"),
+    ("BMY", "Healthcare"),
+    ("MDT", "Healthcare"),
+    ("ELV", "Healthcare"),
+    ("CI", "Healthcare"),
+    ("REGN", "Healthcare"),
+    ("ZTS", "Healthcare"),
+    ("CVS", "Healthcare"),
+    ("HCA", "Healthcare"),
+    ("MCK", "Healthcare"),
+    # Industrials (22)
+    ("GE", "Industrials"),
+    ("CAT", "Industrials"),
+    ("RTX", "Industrials"),
+    ("HON", "Industrials"),
+    ("UNP", "Industrials"),
+    ("ETN", "Industrials"),
+    ("BA", "Industrials"),
+    ("DE", "Industrials"),
+    ("LMT", "Industrials"),
+    ("UPS", "Industrials"),
+    ("ADP", "Industrials"),
+    ("TT", "Industrials"),
+    ("PH", "Industrials"),
+    ("WM", "Industrials"),
+    ("NOC", "Industrials"),
+    ("GD", "Industrials"),
+    ("ITW", "Industrials"),
+    ("EMR", "Industrials"),
+    ("FDX", "Industrials"),
+    ("CSX", "Industrials"),
+    ("NSC", "Industrials"),
+    ("URI", "Industrials"),
+    # Consumer Staples (12)
+    ("WMT", "Staples"),
+    ("COST", "Staples"),
+    ("PG", "Staples"),
+    ("KO", "Staples"),
+    ("PEP", "Staples"),
+    ("PM", "Staples"),
+    ("MDLZ", "Staples"),
+    ("CL", "Staples"),
+    ("MO", "Staples"),
+    ("TGT", "Staples"),
+    ("KR", "Staples"),
+    ("KMB", "Staples"),
+    # Energy (10)
+    ("XOM", "Energy"),
+    ("CVX", "Energy"),
+    ("COP", "Energy"),
+    ("EOG", "Energy"),
+    ("SLB", "Energy"),
+    ("WMB", "Energy"),
+    ("MPC", "Energy"),
+    ("PSX", "Energy"),
+    ("VLO", "Energy"),
+    ("OXY", "Energy"),
+    # Materials, Real Estate & Utilities (13)
+    ("LIN", "Materials"),
+    ("SHW", "Materials"),
+    ("FCX", "Materials"),
+    ("ECL", "Materials"),
+    ("APD", "Materials"),
+    ("NEM", "Materials"),
+    ("PLD", "Real Estate"),
+    ("AMT", "Real Estate"),
+    ("EQIX", "Real Estate"),
+    ("NEE", "Utilities"),
+    ("SO", "Utilities"),
+    ("DUK", "Utilities"),
+    ("CEG", "Utilities"),
+)
+
+
+def _parse_compact_number(raw: Any) -> float:
+    text = str(raw or "").strip().replace(",", "").replace("$", "").upper()
+    if not text or text in ("UNCH", "N/A", "--"):
+        return 0.0
+    mult = 1.0
+    if text.endswith("T"):
+        mult, text = 1e12, text[:-1]
+    elif text.endswith("B"):
+        mult, text = 1e9, text[:-1]
+    elif text.endswith("M"):
+        mult, text = 1e6, text[:-1]
+    elif text.endswith("K"):
+        mult, text = 1e3, text[:-1]
+    try:
+        return float(text) * mult
+    except ValueError:
+        return 0.0
+
+
+def _load_us_market_map_cnbc() -> list[dict[str, Any]]:
+    sector_map = dict(_US_FALLBACK_SYMBOLS)
+    symbols = [sym for sym, _ in _US_FALLBACK_SYMBOLS]
     tiles: list[dict[str, Any]] = []
-    screeners = ("most_actives", "undervalued_large_caps", "growth_technology_stocks")
-    for scr in screeners:
+    seen: set[str] = set()
+    for start in range(0, len(symbols), 50):
+        batch = "|".join(symbols[start : start + 50])
+        url = (
+            "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
+            f"?symbols={batch}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json"
+        )
         try:
-            url = (
-                "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved"
-                f"?formatted=false&scrIds={scr}&count=100"
-            )
             payload = _fetch_json_url(url)
-            quotes = payload["finance"]["result"][0]["quotes"]
+            quotes = (payload.get("FormattedQuoteResult") or {}).get("FormattedQuote") or []
         except Exception as exc:
-            logger.debug("Yahoo market map fetch failed for %s: %s", scr, exc)
+            logger.debug("CNBC market map fallback failed: %s", exc)
             continue
+        if isinstance(quotes, dict):
+            quotes = [quotes]
         for q in quotes:
             sym = str(q.get("symbol") or "").strip().upper()
-            if not sym or "." in sym or "^" in sym or sym in seen:
+            if not sym or sym in seen:
                 continue
-            price = float(q.get("regularMarketPrice") or 0.0)
-            pct = float(q.get("regularMarketChangePercent") or 0.0)
-            mcap = float(q.get("marketCap") or 0.0)
+            price = _parse_compact_number(q.get("last"))
+            pct_text = str(q.get("change_pct") or "0").replace("%", "").replace("+", "").strip()
+            try:
+                pct = float(pct_text)
+            except ValueError:
+                pct = 0.0
+            mcap = _parse_compact_number(q.get("mktcapView"))
             if price <= 0.0 or mcap <= 0.0:
                 continue
             seen.add(sym)
@@ -125,9 +366,53 @@ def _load_us_market_map() -> list[dict[str, Any]]:
                     "price": price,
                     "change_pct": pct,
                     "weight": mcap,
-                    "sector": str(q.get("sectorDisp") or q.get("sector") or ""),
+                    "sector": sector_map.get(sym, ""),
                 }
             )
+    tiles.sort(key=lambda item: item["weight"], reverse=True)
+    return tiles
+
+
+def _load_us_market_map() -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    tiles: list[dict[str, Any]] = []
+    screeners = ("most_actives", "undervalued_large_caps", "growth_technology_stocks")
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        for scr in screeners:
+            try:
+                url = (
+                    f"https://{host}/v1/finance/screener/predefined/saved"
+                    f"?formatted=false&scrIds={scr}&count=100"
+                )
+                payload = _fetch_json_url(url)
+                quotes = payload["finance"]["result"][0]["quotes"]
+            except Exception as exc:
+                logger.debug("Yahoo market map fetch failed (%s/%s): %s", host, scr, exc)
+                continue
+            for q in quotes:
+                sym = str(q.get("symbol") or "").strip().upper()
+                if not sym or "." in sym or "^" in sym or sym in seen:
+                    continue
+                price = float(q.get("regularMarketPrice") or 0.0)
+                pct = float(q.get("regularMarketChangePercent") or 0.0)
+                mcap = float(q.get("marketCap") or 0.0)
+                if price <= 0.0 or mcap <= 0.0:
+                    continue
+                seen.add(sym)
+                tiles.append(
+                    {
+                        "symbol_id": sym,
+                        "ticker": sym,
+                        "price": price,
+                        "change_pct": pct,
+                        "weight": mcap,
+                        "sector": str(q.get("sectorDisp") or q.get("sector") or ""),
+                    }
+                )
+        if tiles:
+            break
+    if not tiles:
+        tiles = _load_us_market_map_cnbc()
     tiles.sort(key=lambda item: item["weight"], reverse=True)
     return tiles[:200]
 

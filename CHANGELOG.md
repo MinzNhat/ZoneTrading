@@ -6,6 +6,14 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-29
+
+### Fixed
+
+- **Chart Settings Persistence Across Connector Updates**: canonicalized `conn-<id>:<symbol>` keys to `<symbol>` when storing and resolving per-symbol and per-timeframe chart settings (with backward-compatible fallback for active legacy entries), so per-timeframe `trade.showLevels` and symbol customizations survive Admin updates and connector reconnects.
+- **Auto-Enable Trade Levels Respects Global Setting**: prevented active positions/orders from re-enabling `trade.showLevels` when the user has explicitly configured it at the General ("All charts") or Symbol level.
+- **Market Map US Stocks Fallback & Non-Clickable Tiles**: added 3-tier keyless fallback (`query1.finance.yahoo.com` → `query2.finance.yahoo.com` → `quote.cnbc.com` top 200 S&P 500 leaders) and disabled chart navigation clicks on US Stocks tiles where OHLC chart feeds are not available.
+
 ## [1.0.4] - 2026-12-29
 
 ### Changed

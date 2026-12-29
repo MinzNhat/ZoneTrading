@@ -203,6 +203,8 @@ pub struct MarketMapCanvas {
     #[rust]
     is_vnd: bool,
     #[rust]
+    clickable: bool,
+    #[rust]
     palette: MapPalette,
     #[rust]
     tiles: Vec<MapTile>,
@@ -321,7 +323,7 @@ impl Widget for MarketMapCanvas {
             Hit::FingerHoverIn(h) | Hit::FingerHoverOver(h) => {
                 self.hover_pos = Some(h.abs);
                 let found = self.hit_tile(h.abs).map(|t| t.symbol_id);
-                if found.is_some() {
+                if found.is_some() && self.clickable {
                     cx.set_cursor(MouseCursor::Hand);
                 } else {
                     cx.set_cursor(MouseCursor::Default);
@@ -342,8 +344,10 @@ impl Widget for MarketMapCanvas {
                 }
             }
             Hit::FingerUp(up) if up.is_over => {
-                if let Some(hit) = self.hit_tile(up.abs) {
-                    cx.widget_action(self.uid, MarketMapAction::OpenSymbol(hit.symbol_id));
+                if self.clickable {
+                    if let Some(hit) = self.hit_tile(up.abs) {
+                        cx.widget_action(self.uid, MarketMapAction::OpenSymbol(hit.symbol_id));
+                    }
                 }
             }
             _ => {}
@@ -889,6 +893,7 @@ impl MarketMapPage {
         if let Some(mut inner) = canvas.borrow_mut() {
             inner.mode = self.layout_mode;
             inner.is_vnd = self.market.is_vnd();
+            inner.clickable = self.market != MapMarket::UsStocks;
             inner.palette = self.palette;
             inner.tiles = filtered;
             inner.sectors.clear();

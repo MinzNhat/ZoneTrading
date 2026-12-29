@@ -261,6 +261,14 @@ pub fn colour_text(colour: u32) -> String {
     format!("#{:06x}", colour & 0xff_ffff)
 }
 
+/// Strips an ephemeral `conn-<id>:` prefix so per-symbol and per-timeframe chart settings
+/// survive connector restarts, reinstalls, and Admin updates.
+pub fn canonical_symbol(symbol: &str) -> &str {
+    zt_core::market::connector_ids::connector_symbol(symbol)
+        .map(|(_, code)| code)
+        .unwrap_or(symbol)
+}
+
 /// One layer.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scope {
@@ -273,13 +281,42 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The layers a chart reads, strongest first.
+    /// Canonical symbol scope, stripping any ephemeral `conn-<id>:` prefix.
+    pub fn symbol(symbol: &str) -> Self {
+        Self::Symbol(canonical_symbol(symbol).to_string())
+    }
+
+    /// Canonical symbol+timeframe scope, stripping any ephemeral `conn-<id>:` prefix.
+    pub fn pair(symbol: &str, timeframe: &'static str) -> Self {
+        Self::Pair(canonical_symbol(symbol).to_string(), timeframe)
+    }
+
+    /// The canonical layers a chart writes and reads, strongest first.
     pub fn chain(symbol: &str, timeframe: Timeframe) -> [Self; 3] {
+        let key = canonical_symbol(symbol);
         [
-            Self::Pair(symbol.to_string(), timeframe.as_str()),
-            Self::Symbol(symbol.to_string()),
+            Self::Pair(key.to_string(), timeframe.as_str()),
+            Self::Symbol(key.to_string()),
             Self::General,
         ]
+    }
+
+    /// The layers a chart reads, strongest first, with backward-compatible fallback to any
+    /// legacy `conn-<id>:<symbol>` entry for the currently active connector symbol.
+    pub fn chain_for(symbol: &str, timeframe: Timeframe) -> Vec<Self> {
+        let canonical = canonical_symbol(symbol);
+        let tf = timeframe.as_str();
+        let mut layers = Vec::with_capacity(5);
+        layers.push(Self::Pair(canonical.to_string(), tf));
+        if canonical != symbol {
+            layers.push(Self::Pair(symbol.to_string(), tf));
+        }
+        layers.push(Self::Symbol(canonical.to_string()));
+        if canonical != symbol {
+            layers.push(Self::Symbol(symbol.to_string()));
+        }
+        layers.push(Self::General);
+        layers
     }
 
     fn path(&self) -> Vec<&str> {
@@ -893,7 +930,7 @@ impl ToolbarLook {
 impl Look {
     /// The look of a chart of this symbol at this timeframe.
     pub fn new(settings: &ChartSettings, symbol: &str, timeframe: Timeframe) -> Self {
-        let chain = Scope::chain(symbol, timeframe);
+        let chain = Scope::chain_for(symbol, timeframe);
         let value = |key| settings.resolve(&chain, key).0;
         let colour = |key| value(key).as_str().and_then(parse_colour);
         let on = |key| value(key).as_bool().unwrap_or(true);
@@ -1216,5 +1253,51 @@ mod tests {
             json!({"changes": [{"scope": "symbol", "symbol": GOLD,
                 "key": "symbol.priceOffset", "value": 2.5}]})
         );
+    }
+
+    #[test]
+    fn connector_symbol_settings_survive_connector_id_changes() {
+        let mut settings = ChartSettings::default();
+        let h1 = Timeframe::parse("1h").unwrap();
+        let m5 = Timeframe::parse("5m").unwrap();
+        let sym_scope = Scope::symbol("conn-old111:XAUUSD");
+        let pair_scope = Scope::pair("conn-old111:XAUUSD", h1.as_str());
+        assert_eq!(sym_scope, Scope::Symbol("XAUUSD".into()));
+        assert_eq!(pair_scope, Scope::Pair("XAUUSD".into(), "1h"));
+
+        settings.set(&sym_scope, Key::ShowTradeLevels, Some(json!(true)));
+        settings.set(&pair_scope, Key::ShowTradeLevels, Some(json!(false)));
+
+        // After Admin update / reconnect with a brand-new connector ID, settings still apply.
+        let look_h1 = Look::new(&settings, "conn-new999:XAUUSD", h1);
+        let look_m5 = Look::new(&settings, "conn-new999:XAUUSD", m5);
+        assert!(!look_h1.trade_levels.show);
+        assert!(look_m5.trade_levels.show);
+    }
+
+    #[test]
+    fn legacy_connector_pair_setting_still_applies_without_resurrecting_other_connectors() {
+        let mut settings = ChartSettings::default();
+        let h1 = Timeframe::parse("1h").unwrap();
+        // Legacy entries stored under two different connector IDs.
+        settings.set(
+            &Scope::Symbol("conn-stale111:XAUUSD".into()),
+            Key::Background,
+            Some(json!("#111111")),
+        );
+        settings.set(
+            &Scope::Pair("conn-active222:XAUUSD".into(), "1h"),
+            Key::ShowTradeLevels,
+            Some(json!(false)),
+        );
+        settings.set(
+            &Scope::Symbol("conn-active222:XAUUSD".into()),
+            Key::ShowTradeLevels,
+            Some(json!(true)),
+        );
+
+        let look = Look::new(&settings, "conn-active222:XAUUSD", h1);
+        assert!(!look.trade_levels.show);
+        assert_eq!(look.background, None);
     }
 }

@@ -102,11 +102,19 @@ impl App {
                 chart.set_news(cx, &pair_news);
             });
             // Auto-enable trade levels on all timeframes of a symbol as soon as it has an active
-            // trade/order, while still allowing per-TF or per-symbol overrides afterwards.
+            // trade/order, unless the user already configured ShowTradeLevels globally or for
+            // this symbol (canonical or legacy connector-prefixed).
             if !levels.is_empty() && !symbol.is_empty() {
-                let scope = zt_application::chart_settings::Scope::Symbol(symbol.clone());
+                let scope = zt_application::chart_settings::Scope::symbol(&symbol);
+                let legacy_scope = zt_application::chart_settings::Scope::Symbol(symbol.clone());
                 let key = zt_application::chart_settings::Key::ShowTradeLevels;
-                if self.settings.settings().own(&scope, key).is_none() {
+                let settings = self.settings.settings();
+                let already_set = settings
+                    .own(&zt_application::chart_settings::Scope::General, key)
+                    .is_some()
+                    || settings.own(&scope, key).is_some()
+                    || (legacy_scope != scope && settings.own(&legacy_scope, key).is_some());
+                if !already_set {
                     self.settings.edit(
                         cx,
                         vec![zt_application::chart_settings::Change {
