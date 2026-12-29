@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// Public GitHub latest release endpoint for ZoneTrading.
 const RELEASE_URL: &str = "https://api.github.com/repos/MinzNhat/ZoneTrading/releases/latest";
-/// Generic User-Agent required by GitHub API, without personal or machine info.
+/// Generic User-Agent used by the Windows installer downloader, without personal or machine info.
+#[cfg(target_os = "windows")]
 const USER_AGENT: &str = "ZoneTrading-Admin";
 /// Poll interval: every 6 hours.
 const ASK_EVERY: f64 = 21_600.0;
@@ -241,8 +242,8 @@ impl Updates {
         if self.asking {
             return;
         }
+        // `blocking_http` rejects `User-Agent` as a reserved header and supplies its own.
         let mut request = HttpRequest::new(RELEASE_URL.to_string(), HttpMethod::GET);
-        request.set_header("User-Agent".to_string(), USER_AGENT.to_string());
         request.set_header(
             "Accept".to_string(),
             "application/vnd.github+json".to_string(),
