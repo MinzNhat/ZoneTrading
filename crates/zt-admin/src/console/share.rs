@@ -58,6 +58,7 @@ impl Console {
         for (key, name) in [
             ("autoStart", "share.auto_start"),
             ("disableGuest", "share.disable_guest"),
+            ("keepRunning", "share.keep_running"),
         ] {
             blocks.push(Block::Switch {
                 key: format!("share.{key}"),

@@ -6,6 +6,13 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-29
+
+### Fixed
+
+- **Share / Tunnel Keep-Running Toggle**: exposed the `"Keep tunnel running when the app exits"` (`share.keep_running` / `keepRunning`) switch in ZoneTrading Admin's Share tab so detached Quick Tunnels survive Admin restarts and updates.
+- **Bundled `cloudflared.exe`**: bundled `cloudflared.exe` in the Windows Admin installer so Quick Tunnel sharing works out of the box.
+
 ## [1.0.2] - 2026-12-29
 
 ### Fixed
