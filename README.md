@@ -24,7 +24,7 @@
   <img alt="Rust 1.100+" src="https://img.shields.io/badge/Rust-1.100%2B-DEA584?style=flat-square&logo=rust&logoColor=black">
   <img alt="UI: Makepad" src="https://img.shields.io/badge/UI-Makepad-0EA5E9?style=flat-square">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-2563EB?style=flat-square"></a>
-  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Release: v1.0.0" src="https://img.shields.io/badge/Release-v1.0.0-10B981?style=flat-square"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/MinzNhat/ZoneTrading?label=Release&color=10B981&style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 ---
 
-> **ZoneTrading v1.0.0** - everything ZoneTrading does is built from this repository: the chart
+> **ZoneTrading** - everything ZoneTrading does is built from this repository: the chart
 > app, Admin launcher, self-hosted server and MT5 connector. Download the Windows Admin installer
 > from [Releases](https://github.com/MinzNhat/ZoneTrading/releases/latest) or build from source
 > below.
