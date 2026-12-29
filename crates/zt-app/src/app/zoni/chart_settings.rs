@@ -20,7 +20,7 @@ impl App {
             .charts
             .get(place)
             .map_or(open.timeframe, |one| one.timeframe);
-        let chain = SettingScope::chain(&symbol, timeframe);
+        let chain = SettingScope::chain_for(&symbol, timeframe);
         let settings = self.settings.settings();
         let all: serde_json::Map<String, serde_json::Value> = KEYS
             .iter()
