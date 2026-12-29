@@ -6,6 +6,13 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-29
+
+### Fixed
+
+- **Self-Hosted Web Infinite Reload Loop**: fixed `leave_for_landing` redirecting `/` to `/` forever when `guestAccess` is disabled on self-hosted OSS Web (where the app itself is mounted at `/`, with no separate landing page).
+- **Market Map Core Transport & URL**: switched `MarketMapPage` from raw `Transport` + `auth.server_address()` to `CoreClient::get_market` / `CoreClient::get_outside`, eliminating malformed `"[io] ..."` URLs after tunnel reconnects and automatically retrying when a fresh Bearer token arrives.
+
 ## [1.0.8] - 2026-12-29
 
 ### Fixed

@@ -1,9 +1,6 @@
 //! Market Map feeds: Binance Crypto Futures & Spot (direct public API),
-//! VN Stocks (SSI public market board via Core/Worker), and US Stocks (Yahoo Finance via Core/Worker).
+//! VN Stocks (SSI public market board via Core), and US Stocks (Yahoo Finance/CNBC via Core).
 use super::treemap::MapTile;
-use crate::adapters::transport::HttpCall;
-
-const MAX_FEED_BYTES: usize = 6 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MapMarket {
@@ -15,27 +12,14 @@ pub enum MapMarket {
 }
 
 impl MapMarket {
-    pub fn build_call(self, api_base: &str, bearer: Option<&str>) -> HttpCall {
-        let base = api_base.trim_end_matches('/');
-        let mut call = match self {
-            Self::CryptoFutures => HttpCall::get(
-                "https://fapi.binance.com/fapi/v1/ticker/24hr".to_string(),
-                MAX_FEED_BYTES,
-            ),
-            Self::CryptoSpot => HttpCall::get(
-                "https://api.binance.com/api/v3/ticker/24hr".to_string(),
-                MAX_FEED_BYTES,
-            ),
-            Self::VnStocks => HttpCall::get(format!("{base}/api/market/map/vn"), MAX_FEED_BYTES),
-            Self::UsStocks => HttpCall::get(format!("{base}/api/market/map/us"), MAX_FEED_BYTES),
-        };
-        if matches!(self, Self::VnStocks | Self::UsStocks) {
-            if let Some(tok) = bearer.filter(|t| !t.is_empty()) {
-                call.headers
-                    .push(("Authorization", format!("Bearer {tok}")));
-            }
+    /// Returns `Ok(core_path)` for Core-hosted maps or `Err(external_url)` for direct Binance feeds.
+    pub fn endpoint(self) -> Result<&'static str, &'static str> {
+        match self {
+            Self::CryptoFutures => Err("https://fapi.binance.com/fapi/v1/ticker/24hr"),
+            Self::CryptoSpot => Err("https://api.binance.com/api/v3/ticker/24hr"),
+            Self::VnStocks => Ok("/api/market/map/vn"),
+            Self::UsStocks => Ok("/api/market/map/us"),
         }
-        call
     }
 
     pub fn parse(self, body: &[u8]) -> Vec<MapTile> {
@@ -421,12 +405,9 @@ mod tests {
         assert_eq!(us[0].sector, "Hardware & Chips");
         assert_eq!(us[1].sector, "Software & Cloud");
 
-        let us_call = MapMarket::UsStocks.build_call("http://127.0.0.1:3020", Some("tok123"));
-        assert!(us_call
-            .headers
-            .iter()
-            .any(|(k, v)| *k == "Authorization" && v == "Bearer tok123"));
-        let bin_call = MapMarket::CryptoFutures.build_call("http://127.0.0.1:3020", Some("tok123"));
-        assert!(bin_call.headers.is_empty());
+        assert_eq!(MapMarket::VnStocks.endpoint(), Ok("/api/market/map/vn"));
+        assert_eq!(MapMarket::UsStocks.endpoint(), Ok("/api/market/map/us"));
+        assert!(MapMarket::CryptoFutures.endpoint().is_err());
+        assert!(MapMarket::CryptoSpot.endpoint().is_err());
     }
 }
