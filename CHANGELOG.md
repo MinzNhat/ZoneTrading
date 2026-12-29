@@ -6,6 +6,13 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-29
+
+### Fixed
+
+- **Market Map VN & US Stocks Visibility on OSS**: switched Market Map source detection from lazy `connections.sources()` to `market.source_kinds()` so VN Stocks and US Stocks tabs appear immediately on startup in self-hosted OSS while staying hidden (Crypto-only) on the shared Cloudflare demo.
+- **US Stocks Source Label in Symbol Search**: added `US_STOCK` (`us-stock`) source recognition in `zt-core` and `symbol_search` so Yahoo Finance US stocks display as `"US Stocks"` / `"Chứng khoán Mỹ"` (instead of falling back to `"MT5"`) and support `US:<TICKER>` search prefixing.
+
 ## [1.0.6] - 2026-12-29
 
 ### Added

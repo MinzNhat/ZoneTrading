@@ -7,6 +7,8 @@ use std::collections::HashMap;
 pub const MT5: &str = "mt5";
 /// Source name of Vietnamese stocks.
 pub const VN_STOCK: &str = "vn-stock";
+/// Source name of US stocks.
+pub const US_STOCK: &str = "us-stock";
 /// Shown first when the MT5 of this host offers it.
 pub const DEFAULT_MT5: &str = "XAUUSD";
 /// What a new chart opens when the host's MT5 does not offer [`DEFAULT_MT5`].
@@ -109,6 +111,9 @@ pub struct SourceChoice {
 pub fn broker_mark(source: &str, label: &str) -> (String, u32) {
     if source == VN_STOCK || label.eq_ignore_ascii_case("VN Stocks") {
         return (String::new(), 0xe0453a);
+    }
+    if source == US_STOCK || label.eq_ignore_ascii_case("US Stocks") {
+        return (String::new(), 0x7e22ce);
     }
     if source.starts_with("binance") {
         return (String::new(), 0xf0b90b);
@@ -335,6 +340,15 @@ impl Symbol {
                 .is_some_and(|url| url.contains("dnse.com.vn"))
     }
 
+    /// Whether this instrument belongs to the US stocks feed.
+    pub fn is_us_stock(&self) -> bool {
+        self.source == US_STOCK
+            || self
+                .source_label
+                .as_deref()
+                .is_some_and(|label| label.eq_ignore_ascii_case("US Stocks"))
+    }
+
     /// The name of the source as the server gives it, if it has one worth showing.
     pub fn source_name(&self) -> &str {
         if self
@@ -353,7 +367,7 @@ impl Symbol {
         }
         let label = self.source_label.as_deref().unwrap_or_default().trim();
         let inner = label.eq_ignore_ascii_case("default") || label.starts_with("mt5-");
-        if self.source == VN_STOCK || is_mt5(&self.source) && inner {
+        if self.source == VN_STOCK || self.source == US_STOCK || is_mt5(&self.source) && inner {
             ""
         } else {
             label
@@ -597,6 +611,9 @@ fn matches_source_prefix(symbol: &Symbol, prefix: &str) -> bool {
         return true;
     }
     if (prefix == "vn" || prefix == "vnstock" || prefix == VN_STOCK) && symbol.is_vn_stock() {
+        return true;
+    }
+    if (prefix == "us" || prefix == "usstock" || prefix == US_STOCK) && symbol.is_us_stock() {
         return true;
     }
     if symbol.source.to_lowercase().contains(prefix) {
