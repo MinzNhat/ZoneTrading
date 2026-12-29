@@ -417,12 +417,13 @@ impl App {
 }
 
 /// A guest with nothing to look at on the Web goes to the host's landing page, unless they
-/// came from its sign-in button (`?signin`). Returns whether the page is leaving.
+/// came from its sign-in button (`?signin`) or the app itself is hosted at `/` (self-hosted
+/// OSS with no separate landing page, where redirecting to `/` would loop forever).
 pub(in crate::app) fn leave_for_landing(cx: &mut Cx) -> bool {
     let OsType::Web(page) = cx.os_type() else {
         return false;
     };
-    if page.search.contains("signin") {
+    if page.pathname.trim_end_matches('/').is_empty() || page.search.contains("signin") {
         return false;
     }
     let landing = format!("{}//{}/", page.protocol, page.host);

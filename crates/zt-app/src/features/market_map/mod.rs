@@ -5,7 +5,7 @@ mod feed;
 mod treemap;
 mod voronoi;
 
-use crate::adapters::transport::{CallId, HttpEvent, Transport};
+use crate::adapters::{core::CoreClient, transport::CallId};
 use crate::features::chart::stroke::{DrawFace, DrawStroke};
 use crate::i18n::{Locale, Message};
 use feed::{format_pct, format_price, format_volume, MapMarket};
@@ -774,11 +774,9 @@ pub struct MarketMapPage {
     #[deref]
     view: View,
     #[rust]
-    transport: Transport,
+    core: CoreClient,
     #[rust]
     in_flight: Option<CallId>,
-    #[rust]
-    body_buf: Vec<u8>,
     #[rust]
     poll_timer: Timer,
     #[rust]
@@ -812,21 +810,19 @@ pub struct MarketMapPage {
     #[rust]
     locale: Locale,
     #[rust]
-    api_base: String,
-    #[rust]
     bearer: Option<String>,
 }
 
 impl MarketMapPage {
     fn fetch(&mut self, cx: &mut Cx) {
         if let Some(old) = self.in_flight.take() {
-            self.transport.cancel(cx, old);
+            self.core.cancel(cx, old);
         }
-        self.body_buf.clear();
-        let call = self
-            .market
-            .build_call(&self.api_base, self.bearer.as_deref());
-        self.in_flight = Some(self.transport.start(cx, call));
+        let id = match self.market.endpoint() {
+            Ok(path) => self.core.get_market(cx, path, self.bearer.clone()),
+            Err(url) => self.core.get_outside(cx, url),
+        };
+        self.in_flight = Some(id);
         self.loading = self.all_tiles.is_empty();
         self.error = false;
         if self.loading {
@@ -1073,41 +1069,28 @@ impl Widget for MarketMapPage {
         if self.active && self.poll_timer.is_event(event).is_some() {
             self.fetch(cx);
         }
-        for (id, http_ev) in self.transport.poll(event) {
+        for (id, outcome) in self.core.poll(event) {
             if self.in_flight != Some(id) {
                 continue;
             }
-            match http_ev {
-                HttpEvent::Chunk(bytes) => {
-                    self.body_buf.extend_from_slice(&bytes);
-                }
-                HttpEvent::Done { status } => {
-                    self.in_flight = None;
-                    self.loading = false;
-                    self.view.zt_loader(cx, ids!(loader)).set_progress(1.0);
-                    let body = std::mem::take(&mut self.body_buf);
-                    if status == 200 {
-                        let parsed = self.market.parse(&body);
-                        if !parsed.is_empty() {
-                            self.all_tiles = parsed;
-                            self.error = false;
-                        } else {
-                            self.error = self.all_tiles.is_empty();
-                        }
+            self.in_flight = None;
+            self.loading = false;
+            self.view.zt_loader(cx, ids!(loader)).set_progress(1.0);
+            match outcome {
+                Ok(answer) if answer.status == 200 => {
+                    let parsed = self.market.parse(&answer.body);
+                    if !parsed.is_empty() {
+                        self.all_tiles = parsed;
+                        self.error = false;
                     } else {
                         self.error = self.all_tiles.is_empty();
                     }
-                    self.push_to_canvas(cx);
                 }
-                HttpEvent::Failed(_) => {
-                    self.in_flight = None;
-                    self.loading = false;
-                    self.view.zt_loader(cx, ids!(loader)).set_progress(1.0);
-                    self.body_buf.clear();
+                _ => {
                     self.error = self.all_tiles.is_empty();
-                    self.push_to_canvas(cx);
                 }
             }
+            self.push_to_canvas(cx);
         }
 
         self.view.handle_event(cx, event, scope);
@@ -1230,8 +1213,6 @@ impl Widget for MarketMapPage {
 
 /// Host configuration passed into [`MarketMapPageRef::show`].
 pub struct MarketMapHost<'a> {
-    /// Base URL of the Core API (empty on same-origin Web).
-    pub api_base: &'a str,
     /// Optional Bearer token for authenticated Core `/api/market/map/*` requests.
     pub bearer: Option<&'a str>,
     /// Whether the host offers `vn-stock`.
@@ -1245,9 +1226,9 @@ impl MarketMapPageRef {
     pub fn show(&self, cx: &mut Cx, active: bool, locale: Locale, host: MarketMapHost<'_>) {
         if let Some(mut page) = self.borrow_mut() {
             let became_active = active && !page.active;
+            let bearer_changed = page.bearer.as_deref() != host.bearer;
             page.active = active;
             page.locale = locale;
-            page.api_base = host.api_base.trim_end_matches('/').to_string();
             page.bearer = host.bearer.map(str::to_string);
             page.allow_vn = host.allow_vn;
             page.allow_us = host.allow_us;
@@ -1259,11 +1240,11 @@ impl MarketMapPageRef {
             }
             if active {
                 page.refresh_controls(cx);
-                if became_active || disallowed {
+                if became_active || disallowed || (bearer_changed && page.error) {
                     if became_active {
                         page.poll_timer = cx.start_interval(REFRESH_SECS);
                     }
-                    if page.all_tiles.is_empty() {
+                    if page.all_tiles.is_empty() || page.error {
                         page.fetch(cx);
                     } else {
                         page.push_to_canvas(cx);
