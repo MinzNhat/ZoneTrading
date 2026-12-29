@@ -245,30 +245,45 @@ impl App {
                         }
                         None => targets.retain(|t| t.id != id),
                     }
-                    self.trading.set_partial_targets(
-                        cx,
-                        ticket,
-                        {
-                            let entry = snapshot
-                                .positions
-                                .iter()
-                                .find(|p| p.ticket == ticket)
-                                .map(|p| p.entry)
-                                .or_else(|| {
-                                    snapshot
-                                        .orders
-                                        .iter()
-                                        .find(|o| o.ticket == ticket)
-                                        .map(|o| o.price)
-                                })
-                                .unwrap_or(0.0);
-                            targets.sort_by(|a, b| {
-                                (a.price - entry).abs().total_cmp(&(b.price - entry).abs())
-                            });
-                            targets
-                        },
-                        bearer,
-                    );
+                    let entry = one.price;
+                    targets.sort_by(|a, b| {
+                        (a.price - entry).abs().total_cmp(&(b.price - entry).abs())
+                    });
+                    self.trading
+                        .set_partial_targets(cx, ticket, targets, bearer);
+                } else {
+                    let allocated: f64 = targets.iter().map(|t| t.quantity).sum();
+                    let remaining = (one.quantity - allocated).max(0.0);
+                    if let Some(lots) = zt_core::trading::half(remaining) {
+                        let clicked = moved.price.is_none();
+                        let near = self.level_step(cx, 0.12).unwrap_or(one.price * 0.003);
+                        let target_price = moved.price.unwrap_or_else(|| {
+                            let sign = if one.buy { 1.0 } else { -1.0 };
+                            let step = one
+                                .take_profit
+                                .map(|tp| (tp - one.price) * 0.5)
+                                .filter(|step| step.abs() <= near * 3.0)
+                                .unwrap_or(near * sign);
+                            one.price + step
+                        });
+                        if clicked {
+                            self.reveal_level(cx, target_price, one.price);
+                        }
+                        let next_num = (1..)
+                            .find(|i| !targets.iter().any(|t| t.id == format!("tp-{i}")))
+                            .unwrap();
+                        targets.push(zt_core::trading::PartialTarget {
+                            id: format!("tp-{next_num}"),
+                            price: target_price,
+                            quantity: lots,
+                        });
+                        let entry = one.price;
+                        targets.sort_by(|a, b| {
+                            (a.price - entry).abs().total_cmp(&(b.price - entry).abs())
+                        });
+                        self.trading
+                            .set_partial_targets(cx, ticket, targets, bearer);
+                    }
                 }
             }
             _ => {

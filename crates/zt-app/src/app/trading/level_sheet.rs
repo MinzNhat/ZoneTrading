@@ -93,7 +93,7 @@ impl App {
             let init = cur_be.unwrap_or_else(|| round_px(entry + sign * away(0.06, 0.0015)));
             sheet.draft = Some((LevelField::BreakEven, init, None));
             changed = true;
-        } else if !sheet.order && ui.zt_button(cx, ids!(ls_tp1)).clicked(actions) {
+        } else if ui.zt_button(cx, ids!(ls_tp1)).clicked(actions) {
             let init = round_px(
                 cur_tp
                     .map(|tp| (tp + entry) * 0.5)
@@ -369,13 +369,21 @@ impl App {
         };
         if field == LevelField::PartialTp {
             let snapshot = self.trading.snapshot.clone();
-            let Some(p) = snapshot
-                .as_ref()
-                .and_then(|s| s.positions.iter().find(|p| p.ticket == sheet.ticket))
-            else {
+            let Some((mut targets, entry, qty)) = snapshot.as_ref().and_then(|s| {
+                if sheet.order {
+                    s.orders
+                        .iter()
+                        .find(|o| o.ticket == sheet.ticket)
+                        .map(|o| (o.partial_take_profits.clone(), o.price, o.quantity))
+                } else {
+                    s.positions
+                        .iter()
+                        .find(|p| p.ticket == sheet.ticket)
+                        .map(|p| (p.partial_take_profits.clone(), p.entry, p.quantity))
+                }
+            }) else {
                 return;
             };
-            let mut targets = p.partial_take_profits.clone();
             let id = self.desk.level_draft_partial.clone().unwrap_or_else(|| {
                 (1..)
                     .map(|i| format!("tp-{i}"))
@@ -386,13 +394,9 @@ impl App {
             targets.push(zt_core::trading::PartialTarget {
                 id,
                 price,
-                quantity: lots.unwrap_or_else(|| half(p.quantity).unwrap_or(p.quantity)),
+                quantity: lots.unwrap_or_else(|| half(qty).unwrap_or(qty)),
             });
-            targets.sort_by(|a, b| {
-                (a.price - p.entry)
-                    .abs()
-                    .total_cmp(&(b.price - p.entry).abs())
-            });
+            targets.sort_by(|a, b| (a.price - entry).abs().total_cmp(&(b.price - entry).abs()));
             self.trading
                 .set_partial_targets(cx, sheet.ticket, targets, self.auth.bearer());
         } else {
@@ -508,7 +512,7 @@ impl App {
             .set_text(cx, if cur_tp.is_some() { "TP ✓" } else { "+ TP" });
         ui.zt_button(cx, ids!(ls_be))
             .set_text(cx, if cur_be.is_some() { "BE ✓" } else { "+ BE" });
-        ui.widget(cx, ids!(ls_tp1)).set_visible(cx, !sheet.order);
+        ui.widget(cx, ids!(ls_tp1)).set_visible(cx, true);
         ui.zt_button(cx, ids!(ls_tp1))
             .set_text(cx, if vi { "+ Chốt phần" } else { "+ Partial" });
         ui.widget(cx, ids!(ls_be_now)).set_visible(cx, !sheet.order);
