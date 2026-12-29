@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 /// Public GitHub latest release endpoint for ZoneTrading.
 const RELEASE_URL: &str = "https://api.github.com/repos/MinzNhat/ZoneTrading/releases/latest";
 /// Generic User-Agent used by the Windows installer downloader, without personal or machine info.
+#[cfg(any(target_os = "windows", test))]
 const USER_AGENT: &str = "ZoneTrading-Admin";
 /// Poll interval: every 6 hours.
 const ASK_EVERY: f64 = 21_600.0;
