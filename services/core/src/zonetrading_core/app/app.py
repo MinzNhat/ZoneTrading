@@ -53,6 +53,7 @@ from zonetrading_core.market.data.registry import (
     build_registry,
     set_active_registry,
 )
+from zonetrading_core.market.data.us_provider import UsStockProvider
 from zonetrading_core.market.data.vn_provider import VnStockProvider
 from zonetrading_core.market.flow.footprint import aggregate_footprint
 from zonetrading_core.market.flow.liquidity_heatmap import router as liquidity_router
@@ -1376,6 +1377,7 @@ def _build_market_registry() -> MarketDataRegistry:
         Mt5Provider(sys.modules[__name__]),
         {
             "vn-stock": (VnStockProvider.label, VnStockProvider),
+            "us-stock": (UsStockProvider.label, UsStockProvider),
         },
     )
 

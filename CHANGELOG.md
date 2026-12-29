@@ -6,6 +6,21 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-29
+
+### Added
+
+- **Built-In Self-Hosted US & VN Stock Providers (`us-stock`, `vn-stock`)**: added `UsStockProvider` (read-only bar-only Yahoo Finance OHLCV + ticks on the user's self-hosted machine) and enabled both `vn-stock` and `us-stock` by default in self-hosted Core and Connector so Market Map tiles jump straight into their charts (`vn-stock:<CODE>` and `us-stock:<SYM>`).
+
+### Changed
+
+- **Capability-Driven Market Map**: Market Map shows VN Stocks and US Stocks tabs only when the host provides `vn-stock` / `us-stock` (keeping the shared Cloudflare demo Crypto-only), hides `"Click to open chart"` whenever a market is non-clickable, and displays `Mkt Cap` instead of `24h Vol` for US Stocks.
+- **Cleaner Connector UI**: removed the redundant `Data sources` tab from ZoneTrading Connector now that built-in public providers are enabled by default.
+
+### Fixed
+
+- **Trade Level Default Placement & Draft Persistence**: calibrated initial BE target (`36px`), SL (`44px`), Partial TP (`44px`), and TP (`56px`) distances relative to entry so new draft lines always appear within immediate reach on screen, and prevented chart panning/scrolling from dismissing the bottom modify sheet while a draft level is active.
+
 ## [1.0.5] - 2026-12-29
 
 ### Fixed

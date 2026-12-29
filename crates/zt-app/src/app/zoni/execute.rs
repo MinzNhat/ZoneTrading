@@ -134,9 +134,9 @@ impl App {
         Ok("Done.".into())
     }
 
-    /// Switches the active chart's type, rejecting Footprint when the symbol has no order flow.
+    /// Switches the active chart's type, rejecting Footprint/Heatmap when the symbol has no order flow.
     fn exec_chart_type(&mut self, cx: &mut Cx, kind: &ChartKind) -> Result<String, String> {
-        if *kind == ChartKind::Footprint {
+        if matches!(kind, ChartKind::Footprint | ChartKind::Heatmap) {
             let place = self.place(cx);
             let symbol = self
                 .workspaces
@@ -147,8 +147,13 @@ impl App {
                 .map(|one| one.symbol.clone())
                 .unwrap_or_default();
             if !zt_studies::market::footprint::offers_footprint(&symbol) {
+                let feature = if *kind == ChartKind::Heatmap {
+                    "Liquidity Heatmap"
+                } else {
+                    "Footprint"
+                };
                 return Err(format!(
-                    "Footprint is not available for {symbol}: only MT5 and Binance sources have order flow."
+                    "{feature} is not available for {symbol}: only MT5 and Binance sources provide order flow / depth (VN & US stocks are bar-only)."
                 ));
             }
         }
@@ -254,6 +259,20 @@ impl App {
     ) -> Result<String, String> {
         let place = self.place(cx);
         let symbol = self.market.symbol(place).to_string();
+        if matches!(key, SettingKey::FootprintShow | SettingKey::HeatmapShow)
+            && value.as_ref().and_then(|v| v.as_bool()) == Some(true)
+            && *layer != SettingLayer::All
+            && !zt_studies::market::footprint::offers_footprint(&symbol)
+        {
+            let feature = if *key == SettingKey::HeatmapShow {
+                "Liquidity Heatmap"
+            } else {
+                "Footprint"
+            };
+            return Err(format!(
+                "{feature} is not available for {symbol}: VN & US stocks are bar-only."
+            ));
+        }
         let open = self.workspaces.tabs().active();
         let timeframe = open
             .charts

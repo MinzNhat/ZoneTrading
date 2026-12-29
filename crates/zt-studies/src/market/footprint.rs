@@ -103,13 +103,21 @@ pub struct FootprintImbalances {
 }
 
 /// Whether the chart type menu offers footprint for `symbol`: the same sources as
-/// [`has_order_flow_source`].
+/// Whether this symbol's feed supports Footprint (`MT5` and `Binance`; bar-only sources like
+/// `vn-stock` and `us-stock` do not).
 pub fn offers_footprint(symbol: &str) -> bool {
     has_order_flow_source(symbol)
 }
 
+/// Whether this symbol's feed supports Liquidity Heatmap (`MT5` and `Binance`; bar-only
+/// sources like `vn-stock` and `us-stock` have no order book depth).
+pub fn offers_heatmap(symbol: &str) -> bool {
+    has_order_flow_source(symbol)
+}
+
 /// MT5 sources (host or user connector) and Binance (client-direct public `aggTrades`)
-/// provide order flow for Footprint; bar-only sources (like `vn-stock`) keep footprint off.
+/// provide order flow for Footprint and Heatmap; bar-only sources (`vn-stock`, `us-stock`)
+/// keep them off.
 pub fn has_order_flow_source(symbol: &str) -> bool {
     let trimmed = symbol.trim();
     if trimmed.is_empty() {
@@ -120,7 +128,12 @@ pub fn has_order_flow_source(symbol: &str) -> bool {
         return true;
     };
     let lower = prefix.to_ascii_lowercase();
-    if lower == "vn-stock" || lower.starts_with("vn-") || lower == "none" {
+    if lower == "vn-stock"
+        || lower.starts_with("vn-")
+        || lower == "us-stock"
+        || lower.starts_with("us-")
+        || lower == "none"
+    {
         return false;
     }
     // `conn-<id>`: the user's own MT5 through ZoneTrading Connector;
@@ -338,6 +351,11 @@ mod tests {
     fn order_flow_source_blocks_vn_stock_and_allows_mt5_and_binance() {
         assert!(!has_order_flow_source("vn-stock:VCB"));
         assert!(!has_order_flow_source("vn-stock:VN30F1M"));
+        assert!(!has_order_flow_source("us-stock:AAPL"));
+        assert!(!offers_footprint("us-stock:NVDA"));
+        assert!(!offers_heatmap("us-stock:MSFT"));
+        assert!(!offers_heatmap("vn-stock:FPT"));
+        assert!(offers_heatmap("binance-futures:BTCUSDT"));
         assert!(!has_order_flow_source("none:XAUUSD"));
         assert!(!has_order_flow_source(""));
         assert!(has_order_flow_source("binance-futures:XAUUSDT"));

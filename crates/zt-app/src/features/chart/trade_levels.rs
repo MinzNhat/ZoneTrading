@@ -131,6 +131,13 @@ impl CandleChart {
         Some((scale.top - scale.bottom).abs()).filter(|span| *span > 0.0)
     }
 
+    /// Price units per vertical pixel on the current plot scale.
+    pub fn price_per_pixel(&self) -> Option<f64> {
+        let span = self.price_span()?;
+        let height = self.plot.size.y;
+        (height > 1.0).then_some(span / height)
+    }
+
     /// Brings a newly added draft and its entry into the uncovered part of the chart, sliding
     /// smoothly and without changing time or zoom (unless both cannot fit).
     pub fn reveal_trade_price(&mut self, cx: &mut Cx, price: f64, entry: f64, covered_bottom: f64) {

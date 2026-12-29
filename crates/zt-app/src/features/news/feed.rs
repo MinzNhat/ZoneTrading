@@ -304,6 +304,9 @@ pub fn calendar_currencies_for_symbol(symbol: &str) -> Vec<&'static str> {
     if lower.starts_with("vn-stock:") || lower.starts_with("vn:") {
         return Vec::new();
     }
+    if lower.starts_with("us-stock:") || lower.starts_with("us:") {
+        return vec!["USD"];
+    }
     // Strip source prefix (`mt5:1:`, `binance-futures:`, `binance-spot:`, etc.).
     let code = raw.rsplit(':').next().unwrap_or(raw);
     let clean: String = code

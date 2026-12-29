@@ -705,7 +705,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "set_chart_type",
-            description: "Set the chart type (`candles`, `heikin-ashi`, `line`, `area`, `bars`, `bubble`, `footprint`, `heatmap`). Bubble, Footprint, and Heatmap (Beta) are three separate chart types that can ALSO be freely mixed in parallel on any base chart type via set_chart_setting (`bubble.show`, `footprint.show`, `heatmap.show`). Footprint works on MT5 and Binance; Heatmap (Beta) uses live Binance Spot/Futures depth; Vietnamese stocks are bar-only.",
+            description: "Set the chart type (`candles`, `heikin-ashi`, `line`, `area`, `bars`, `bubble`, `footprint`, `heatmap`). Bubble, Footprint, and Heatmap are three separate chart types that can ALSO be freely mixed in parallel on any base chart type via set_chart_setting (`bubble.show`, `footprint.show`, `heatmap.show`). Footprint and Heatmap require MT5 or Binance order flow/depth; Vietnamese stocks (`vn-stock`) and US stocks (`us-stock`) are bar-only (OHLCV + Bubble supported; Footprint and Heatmap unavailable).",
             schema: object(json!({ "type": { "type": "string", "enum": kinds }, "chart": chart_field() }), &["type"]),
         },
         ToolSpec {

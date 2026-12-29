@@ -65,14 +65,19 @@ impl App {
             let unit = 10f64.powi(digits);
             (px * unit).round() / unit
         };
-        // New levels start a readable step from the entry on screen, not a fixed share of
-        // its price that can lie far off the chart.
+        // New levels start a short, reachable pixel step from entry so the user can grab
+        // and drag them immediately without scrolling off-screen.
         let place = self.place(cx);
         let mut span = None;
-        self.with_chart(cx, place, |_, chart| span = chart.price_span());
-        let away = |share: f64, fallback: f64| match span {
-            Some(span) => span * share,
-            None => entry * fallback,
+        let mut per_px = None;
+        self.with_chart(cx, place, |_, chart| {
+            span = chart.price_span();
+            per_px = chart.price_per_pixel();
+        });
+        let near_px = |px: f64, max_share: f64, fallback: f64| match (per_px, span) {
+            (Some(pp), Some(s)) => (pp * px).min(s * max_share).max(10f64.powi(-digits)),
+            (None, Some(s)) => (s * max_share).max(10f64.powi(-digits)),
+            _ => (entry * fallback).max(10f64.powi(-digits)),
         };
         let mut changed = false;
         let added_level = [ids!(ls_sl), ids!(ls_tp), ids!(ls_be), ids!(ls_tp1)]
@@ -82,22 +87,28 @@ impl App {
             self.desk.level_draft_partial = None;
         }
         if ui.zt_button(cx, ids!(ls_sl)).clicked(actions) {
-            let init = cur_sl.unwrap_or_else(|| round_px(entry - sign * away(0.10, 0.002)));
+            let init =
+                cur_sl.unwrap_or_else(|| round_px(entry - sign * near_px(44.0, 0.07, 0.002)));
             sheet.draft = Some((LevelField::StopLoss, init, None));
             changed = true;
         } else if ui.zt_button(cx, ids!(ls_tp)).clicked(actions) {
-            let init = cur_tp.unwrap_or_else(|| round_px(entry + sign * away(0.18, 0.004)));
+            let init =
+                cur_tp.unwrap_or_else(|| round_px(entry + sign * near_px(56.0, 0.09, 0.003)));
             sheet.draft = Some((LevelField::TakeProfit, init, None));
             changed = true;
         } else if ui.zt_button(cx, ids!(ls_be)).clicked(actions) {
-            let init = cur_be.unwrap_or_else(|| round_px(entry + sign * away(0.06, 0.0015)));
+            let init =
+                cur_be.unwrap_or_else(|| round_px(entry + sign * near_px(36.0, 0.05, 0.0012)));
             sheet.draft = Some((LevelField::BreakEven, init, None));
             changed = true;
         } else if ui.zt_button(cx, ids!(ls_tp1)).clicked(actions) {
+            let near = near_px(44.0, 0.07, 0.002);
             let init = round_px(
                 cur_tp
-                    .map(|tp| (tp + entry) * 0.5)
-                    .unwrap_or_else(|| entry + sign * away(0.12, 0.0025)),
+                    .map(|tp| (tp - entry) * 0.5)
+                    .filter(|step| step.abs() <= near * 1.8)
+                    .map(|step| entry + step)
+                    .unwrap_or_else(|| entry + sign * near),
             );
             sheet.draft = Some((LevelField::PartialTp, init, Some(half(qty).unwrap_or(qty))));
             changed = true;
@@ -254,12 +265,20 @@ impl App {
         changed
     }
 
-    /// A share of the prices the chart shows now: a step for new levels that stays near.
-    pub(super) fn level_step(&mut self, cx: &mut Cx, share: f64) -> Option<f64> {
+    /// A pixel-calibrated price step near entry, bounded by a share of the visible span.
+    pub(super) fn level_step_px(&mut self, cx: &mut Cx, px: f64, max_share: f64) -> Option<f64> {
         let place = self.place(cx);
         let mut span = None;
-        self.with_chart(cx, place, |_, chart| span = chart.price_span());
-        span.map(|span| span * share)
+        let mut per_px = None;
+        self.with_chart(cx, place, |_, chart| {
+            span = chart.price_span();
+            per_px = chart.price_per_pixel();
+        });
+        match (per_px, span) {
+            (Some(pp), Some(s)) => Some((pp * px).min(s * max_share)),
+            (None, Some(s)) => Some(s * max_share),
+            _ => None,
+        }
     }
 
     /// Slides the chart so a new level and its entry are both in sight.
@@ -270,9 +289,18 @@ impl App {
         });
     }
 
-    /// A press outside the modify sheet (and off every trade line) closes it.
+    /// A press outside the modify sheet (and off every trade line) closes it,
+    /// except while an active draft level is being placed so panning/scrolling the chart
+    /// never discards the user's draft.
     pub(in crate::app) fn dismiss_level_sheet(&mut self, cx: &mut Cx, event: &Event) {
         if self.desk.level_sheet.is_none() && self.desk.cluster_sheet.is_none() {
+            return;
+        }
+        if self
+            .desk
+            .level_sheet
+            .is_some_and(|sheet| sheet.draft.is_some())
+        {
             return;
         }
         let at = match event {

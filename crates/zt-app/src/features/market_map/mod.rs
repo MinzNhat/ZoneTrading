@@ -203,6 +203,8 @@ pub struct MarketMapCanvas {
     #[rust]
     is_vnd: bool,
     #[rust]
+    is_mcap: bool,
+    #[rust]
     clickable: bool,
     #[rust]
     palette: MapPalette,
@@ -672,7 +674,7 @@ impl Widget for MarketMapCanvas {
         if let (Some(tile), Some(cursor)) = (hovered_card, self.hover_pos) {
             self.paint.layer(cx);
             let card_w = 196.0;
-            let card_h = 92.0;
+            let card_h = if self.clickable { 92.0 } else { 74.0 };
             let mut cx_pos = cursor.x + 14.0;
             let mut cy_pos = cursor.y + 14.0;
             if cx_pos + card_w > bounds.pos.x + bounds.size.x - 6.0 {
@@ -734,7 +736,15 @@ impl Widget for MarketMapCanvas {
                 1.0,
                 (12.0, Weight::Semibold, pct_col),
             );
-            let vol_lbl = self.locale.text(Message::MarketMapVol24h);
+            let vol_lbl = if self.is_mcap {
+                if self.locale == Locale::Vi {
+                    "Vốn hóa"
+                } else {
+                    "Mkt Cap"
+                }
+            } else {
+                self.locale.text(Message::MarketMapVol24h)
+            };
             let vol_s = format!("{vol_lbl}: {}", format_volume(tile.weight, self.is_vnd));
             self.paint.text(
                 cx,
@@ -743,14 +753,16 @@ impl Widget for MarketMapCanvas {
                 0.0,
                 (10.0, Weight::Regular, look.muted),
             );
-            let open_hint = self.locale.text(Message::MarketMapClickOpen);
-            self.paint.text(
-                cx,
-                open_hint,
-                rect(cx_pos + pad, cy_pos + 70.0, inner_w, 14.0),
-                0.0,
-                (9.5, Weight::Medium, look.accent),
-            );
+            if self.clickable {
+                let open_hint = self.locale.text(Message::MarketMapClickOpen);
+                self.paint.text(
+                    cx,
+                    open_hint,
+                    rect(cx_pos + pad, cy_pos + 70.0, inner_w, 14.0),
+                    0.0,
+                    (9.5, Weight::Medium, look.accent),
+                );
+            }
         }
 
         DrawStep::done()
@@ -771,6 +783,10 @@ pub struct MarketMapPage {
     poll_timer: Timer,
     #[rust]
     market: MapMarket,
+    #[rust]
+    allow_vn: bool,
+    #[rust]
+    allow_us: bool,
     #[rust]
     layout_mode: MapLayout,
     #[rust]
@@ -815,6 +831,17 @@ impl MarketMapPage {
             loader.set_progress(0.6);
         }
         self.push_to_canvas(cx);
+    }
+
+    fn available_markets(&self) -> Vec<MapMarket> {
+        let mut list = vec![MapMarket::CryptoFutures, MapMarket::CryptoSpot];
+        if self.allow_vn {
+            list.push(MapMarket::VnStocks);
+        }
+        if self.allow_us {
+            list.push(MapMarket::UsStocks);
+        }
+        list
     }
 
     fn market_label(&self, market: MapMarket) -> &'static str {
@@ -891,7 +918,12 @@ impl MarketMapPage {
         if let Some(mut inner) = canvas.borrow_mut() {
             inner.mode = self.layout_mode;
             inner.is_vnd = self.market.is_vnd();
-            inner.clickable = self.market != MapMarket::UsStocks;
+            inner.is_mcap = self.market == MapMarket::UsStocks;
+            inner.clickable = match self.market {
+                MapMarket::VnStocks => self.allow_vn,
+                MapMarket::UsStocks => self.allow_us,
+                _ => true,
+            };
             inner.palette = self.palette;
             inner.tiles = filtered;
             inner.sectors.clear();
@@ -926,7 +958,8 @@ impl MarketMapPage {
         self.view
             .zt_button(cx, ids!(market_btn))
             .set_text(cx, self.market_label(self.market));
-        let market_entries: Vec<MenuEntry> = MapMarket::ALL
+        let market_entries: Vec<MenuEntry> = self
+            .available_markets()
             .into_iter()
             .enumerate()
             .map(|(i, m)| {
@@ -1084,7 +1117,8 @@ impl Widget for MarketMapPage {
             {
                 market_pop.close(cx);
                 let idx = (id.0 as usize).saturating_sub(1);
-                if let Some(&next) = MapMarket::ALL.get(idx) {
+                let markets = self.available_markets();
+                if let Some(&next) = markets.get(idx) {
                     if next != self.market {
                         self.market = next;
                         self.all_tiles.clear();
@@ -1192,16 +1226,34 @@ impl Widget for MarketMapPage {
 
 impl MarketMapPageRef {
     /// Activates or deactivates the Market Map page and refreshes its localized controls.
-    pub fn show(&self, cx: &mut Cx, active: bool, locale: Locale, api_base: &str) {
+    pub fn show(
+        &self,
+        cx: &mut Cx,
+        active: bool,
+        locale: Locale,
+        api_base: &str,
+        allow_vn: bool,
+        allow_us: bool,
+    ) {
         if let Some(mut page) = self.borrow_mut() {
             let became_active = active && !page.active;
             page.active = active;
             page.locale = locale;
             page.api_base = api_base.trim_end_matches('/').to_string();
+            page.allow_vn = allow_vn;
+            page.allow_us = allow_us;
+            let disallowed = (page.market == MapMarket::VnStocks && !allow_vn)
+                || (page.market == MapMarket::UsStocks && !allow_us);
+            if disallowed {
+                page.market = MapMarket::CryptoFutures;
+                page.all_tiles.clear();
+            }
             if active {
                 page.refresh_controls(cx);
-                if became_active {
-                    page.poll_timer = cx.start_interval(REFRESH_SECS);
+                if became_active || disallowed {
+                    if became_active {
+                        page.poll_timer = cx.start_interval(REFRESH_SECS);
+                    }
                     if page.all_tiles.is_empty() {
                         page.fetch(cx);
                     } else {

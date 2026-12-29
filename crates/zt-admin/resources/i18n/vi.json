@@ -449,6 +449,7 @@
  "settings.provider.binance": "Binance Spot (dữ liệu công khai, miễn phí)",
  "settings.provider.binance-futures": "Binance Futures (USDⓈ-M, có XAUUSDT, miễn phí)",
  "settings.provider.vn-stock": "Chứng khoán VN (HOSE/HNX/UPCoM, chỉ số, VN30F; DNSE, miễn phí)",
+ "settings.provider.us-stock": "Chứng khoán Mỹ (NYSE/NASDAQ, S&P 500; Yahoo Finance, miễn phí)",
  "settings.reset": "Khôi phục mặc định…",
  "settings.reset_confirm": "Đặt lại cổng, chế độ truy cập, mức nhật ký và tùy chọn ứng dụng về mặc định? Người dùng, tài khoản MT5 và khóa được giữ nguyên.",
  "settings.restart_app": "Cần khởi động lại ứng dụng để áp dụng. Khởi động lại ngay?",

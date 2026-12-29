@@ -185,8 +185,9 @@ impl CandleChart {
     /// or the independent `heatmap.show` toggle). Completely decoupled from Footprint so
     /// Bubble, Footprint, and Heatmap can be freely mixed in any combination.
     pub(super) fn heatmap_active(&self) -> bool {
-        self.kind == zt_core::market::ChartKind::Heatmap
-            || self.look.as_ref().is_some_and(|l| l.heatmap.show)
+        has_order_flow_source(&self.symbol_id)
+            && (self.kind == zt_core::market::ChartKind::Heatmap
+                || self.look.as_ref().is_some_and(|l| l.heatmap.show))
     }
 
     /// Visible bars whose footprint profile should be fetched from Core.
