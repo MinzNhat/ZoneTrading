@@ -6,6 +6,11 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.13] - 2026-12-30
+
+### Fixed
+- **Signed Android APK bundled in release**: Rebuilt and signed `ZoneTrading.apk` with all `v1.0.9`–`v1.0.12` fixes (tablet keyboard strip, Zoni virtual keyboard suppression, drawing tools cleanup, Modify dialog Partial TP, 10 MCP upgrades) so Android devices detect and install the APK update cleanly.
+
 ## [1.0.12] - 2026-12-30
 
 ### Improved
