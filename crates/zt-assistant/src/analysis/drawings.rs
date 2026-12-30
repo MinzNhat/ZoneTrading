@@ -392,7 +392,7 @@ pub fn plan_viewport_waves(
     let bar = bar_seconds.max(60) as f64;
     let first_t = candles.first().map_or(0.0, |c| c.time.value() as f64);
     let last_t = candles.last().map_or(0.0, |c| c.time.value() as f64);
-    let max_t = replay_now.map_or(last_t + bar * MAX_FUTURE_BARS as f64, |r| r as f64);
+    let max_t = super::max_future_time(last_t, bar, replay_now, false);
     let fallback_t1 = candles
         .get(candles.len().saturating_sub(20))
         .map_or(first_t, |c| c.time.value() as f64);
@@ -515,7 +515,6 @@ pub fn coalesce_mutations(all: Vec<Mutation>) -> Vec<Mutation> {
 
 /// Shared read-only bounds and defaults for building one Zoni drawing from a `DrawItem`.
 struct DrawBuildCtx {
-    first_t: f64,
     last_t: f64,
     bar: f64,
     max_t: f64,
@@ -534,10 +533,14 @@ impl DrawBuildCtx {
         crate::analysis_checks::check_price_in_band(name, p, self.band)
     }
 
-    /// Validates that a timestamp falls within loaded/replay candle bounds.
+    /// Validates that a timestamp is positive and within future/replay bounds.
+    /// Historical HTF timestamps before the currently loaded LTF bars are allowed because
+    /// drawings are shared by symbol across all timeframes.
     fn check_time(&self, t: f64, name: &str, allow_future: bool) -> Result<(), String> {
-        if !t.is_finite() || t < self.first_t - self.bar * 100.0 {
-            return Err(format!("invalid {name} ({t}): before loaded data"));
+        if !t.is_finite() || t <= 0.0 {
+            return Err(format!(
+                "invalid {name} ({t}): must be a positive UTC timestamp"
+            ));
         }
         if let Some(r) = self.replay_now {
             if t > r as f64 {
@@ -545,8 +548,7 @@ impl DrawBuildCtx {
             }
         } else if !allow_future && t > self.max_t {
             return Err(format!(
-                "invalid {name} ({t}): too far in the future; the latest allowed time is \
-                 {} ({MAX_FUTURE_BARS} bars after the last candle)",
+                "invalid {name} ({t}): too far in the future; the latest allowed time is {}",
                 self.max_t
             ));
         }
@@ -570,11 +572,10 @@ pub fn build_zoni_drawing(
     let first_t = candles.first().map_or(0.0, |c| c.time.value() as f64);
     let last_t = candles.last().map_or(0.0, |c| c.time.value() as f64);
     let bar = bar_seconds.max(60) as f64;
-    let max_t = replay_now.map_or(last_t + bar * MAX_FUTURE_BARS as f64, |r| r as f64);
+    let max_t = super::max_future_time(last_t, bar, replay_now, false);
     let band = crate::analysis_checks::price_band(candles);
     let ext = json!({ ZONI_AUTHOR_KEY: ZONI_AUTHOR_VALUE });
     let ctx = DrawBuildCtx {
-        first_t,
         last_t,
         bar,
         max_t,

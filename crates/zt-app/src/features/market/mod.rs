@@ -589,13 +589,36 @@ impl MarketController {
     }
 
     pub fn side(&self, symbol: &str, timeframe: Timeframe) -> Option<&[Candle]> {
+        let short = symbols::short_name(symbol);
         let found = self
             .sides
             .iter()
-            .find(|one| one.key.0 == symbol && one.key.1 == timeframe);
+            .find(|one| one.key.0 == symbol && one.key.1 == timeframe)
+            .or_else(|| {
+                self.sides
+                    .iter()
+                    .find(|one| one.key.1 == timeframe && symbols::short_name(&one.key.0) == short)
+            });
         found
             .map(|one| one.candles.as_slice())
             .filter(|one| !one.is_empty())
+    }
+
+    /// Cached candles from chart switches or `read_ahead` prefetching (avoids redundant MT5 fetches).
+    pub fn cached_candles(&self, symbol: &str, timeframe: Timeframe) -> Option<&[Candle]> {
+        let short = symbols::short_name(symbol);
+        let found = self
+            .cache
+            .iter()
+            .find(|((sym, tf), _)| sym == symbol && *tf == timeframe)
+            .or_else(|| {
+                self.cache
+                    .iter()
+                    .find(|((sym, tf), _)| *tf == timeframe && symbols::short_name(sym) == short)
+            });
+        found
+            .map(|(_, candles)| candles.as_slice())
+            .filter(|candles| !candles.is_empty())
     }
 
     /// One-shot, deduplicated fetch of multi-timeframe candles for Zoni AI analysis.

@@ -3,7 +3,7 @@
 //!
 //! The chart itself builds the drawing from the points (as the tool would), so its form is
 //! always the app's own; this module only decides what may be asked and finishes the result.
-use crate::analysis::{DrawItem, DEFAULT_ZONI_EXTEND_BARS, MAX_FUTURE_BARS};
+use crate::analysis::{is_projection_tool, max_future_time, DrawItem, DEFAULT_ZONI_EXTEND_BARS};
 use crate::analysis_checks::{check_price_in_band, is_hex_colour, price_band};
 use serde_json::{json, Value};
 use zt_core::drawings::{Drawing, Points, Tool, GROUPS};
@@ -152,25 +152,24 @@ pub fn finish_tool_drawing(
     else {
         return Err("not a tool item".into());
     };
-    let (Some(first), Some(last)) = (candles.first(), candles.last()) else {
+    let Some(last) = candles.last() else {
         return Err("Chart has no candle data.".into());
     };
-    let first_t = first.time.value() as f64;
     let last_t = last.time.value() as f64;
     let bar = bar_seconds.max(60) as f64;
-    let latest = replay_now.map_or(last_t + bar * MAX_FUTURE_BARS as f64, |r| r as f64);
+    let latest = max_future_time(last_t, bar, replay_now, is_projection_tool(tool));
     let band = price_band(candles);
     for (at, (time, price)) in points.iter().enumerate() {
         let name = format!("point {}", at + 1);
-        if *time < first_t - bar * 100.0 {
-            return Err(format!("{name}: time {time} is before the loaded candles"));
+        if !time.is_finite() || *time <= 0.0 {
+            return Err(format!("{name}: invalid timestamp {time}"));
         }
         if *time > latest {
             return Err(match replay_now {
                 Some(_) => format!("{name}: time {time} is past the Replay cursor"),
                 None => format!(
                     "{name}: time {time} is too far in the future; the latest allowed time is \
-                     {latest} ({MAX_FUTURE_BARS} bars after the last candle)"
+                     {latest}"
                 ),
             });
         }

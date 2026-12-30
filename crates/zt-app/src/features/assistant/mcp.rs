@@ -27,8 +27,10 @@ pub const SEND_MESSAGE: &str = "send_message";
 const WAIT_FOR_MESSAGE: &str = "wait_for_message";
 /// The chat explicitly ends the session and stops listening.
 pub const END_SESSION: &str = "end_session";
-/// Answered before the host (90 s) or the chat gives up on the call.
-const LISTEN_SECONDS: f64 = 45.0;
+/// Default wait_for_message timeout (safely under Core's 120s MCP call timeout).
+const LISTEN_SECONDS: f64 = 75.0;
+const MIN_LISTEN_SECONDS: f64 = 5.0;
+const MAX_LISTEN_SECONDS: f64 = 110.0;
 const MOST_UNREAD: usize = 20;
 /// Answers kept for a socket that is reopening, and calls remembered to spot repeats.
 const MOST_HELD: usize = 32;
@@ -52,13 +54,13 @@ Act promptly, efficiently, and continuously when controlling or analyzing charts
 1. Acknowledge immediately: right after receiving a request, call send_message with one short sentence saying what you will do (e.g. \"Analyzing XAUUSD multi-timeframe structure…\"), then start acting right away.\n\
 2. Save requests & read selectively: do not call get_state or get_chart_context repeatedly when nothing changed. Always narrow pine_reference with `search`.\n\
 3. Chart analysis workflow (educational reference only—never investment advice, never promise profit, never urge trading, never place orders):\n\
-   a) Call get_chart_context(include_structure: true) once.\n\
-   b) Call get_candles once bundling all needed timeframes (e.g. [\"D\",\"240\",\"15\"]).\n\
+   a) Call get_chart_context(include_structure: true) once (includes theme, candle_up_color, candle_down_color, bare_symbol, and source).\n\
+   b) Call get_candles once bundling all needed timeframes using standard names (e.g. [\"1d\",\"4h\",\"1h\",\"15m\"]). You can also call get_market_structure(timeframes: [\"1d\",\"4h\",\"1h\"]) for multi-timeframe structure in one call.\n\
    c) Send a brief send_message line stating what you are analyzing.\n\
    d) Draw the complete analysis in ONE draw call (with `focus`, <=12 clean items, short labels). Never send one draw call per shape.\n\
       - Default line width is `0.5` (`width: 0.5`) for all lines, levels, zones, paths, and Fibo levels so the chart stays crisp and uncluttered.\n\
       - Anchor BOS, CHoCH, and MSS lines EXACTLY from the broken swing pivot's timestamp and exact high/low price (`t1`, `p1`) to the break candle's timestamp at the same price (`t2`, `p2 = p1`), with `extend_bars: 0`, `textAlign: \"center\"`, and `textPosition: \"above\"` or `\"below\"`. Lines/zones that project forward (PDH/PDL, OB, FVG, liquidity) keep `extend_bars: 15`.\n\
-      - Harmonize drawing colors with the user's chart theme and candle colors (check `get_chart_settings` when needed): match bullish/demand tones to the chart's up-candle color, bearish/supply tones to the down-candle color, and use clean high-contrast neutrals (soft gold/blue/slate) for FVG, liquidity, and scenarios.\n\
+      - Harmonize drawing colors with the user's chart `theme`, `candle_up_color`, and `candle_down_color` from `get_chart_context`: match bullish/demand tones to the chart's up-candle color, bearish/supply tones to the down-candle color, and use clean high-contrast neutrals (soft gold/blue/slate) for FVG, liquidity, and scenarios.\n\
       - When analyzing lower timeframes (LTF, e.g. 1m, 5m, 15m), restrict `visibleTimeframes` to LTF + 1 higher level (e.g. on 15m use `[\"15m\",\"1h\"]`, on 5m use `[\"5m\",\"15m\"]`) so LTF drawings stay hidden on higher timeframes and do not clutter the HTF chart.\n\
       - Use `fibLevels` (with per-level `{value, color, visible, lineStyle, width}`) and `lineStyle`/`width`/`textColor`/`fontSize`/`textAlign`/`textPosition` whenever clearer visual styling helps.\n\
    e) Send a concise send_message summary: multi-timeframe bias, key levels/zones, and scenarios with invalidation conditions.\n\
@@ -157,8 +159,19 @@ fn tools() -> Value {
         .collect();
     list.push(json!({
         "name": WAIT_FOR_MESSAGE,
-        "description": "Wait up to 45 seconds for the next message the person types in the Zoni chat of their open app, with any attached pictures. As soon as a message arrives, immediately acknowledge in one sentence via send_message, then execute sequentially (one tool call at a time) and return to wait_for_message. When the person asks to end, stop or disconnect, reply once with send_message and then call end_session.",
-        "inputSchema": { "type": "object", "properties": {}, "required": [] },
+        "description": "Wait for the next message the person types in the Zoni chat of their open app, with any attached pictures. Returns structured JSON: {\"status\": \"message\"|\"timeout\"|\"ended\", \"text\": string, \"image_count\": number}. Default timeout is 75 seconds (optional `timeout_seconds` 5..110). As soon as a message arrives, immediately acknowledge in one sentence via send_message, then execute sequentially (one tool call at a time) and return to wait_for_message. When the person asks to end, stop or disconnect, reply once with send_message and then call end_session.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "timeout_seconds": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 110,
+                    "description": "Optional wait duration in seconds (default 75, max 110)."
+                }
+            },
+            "required": []
+        },
     }));
     list.push(json!({
         "name": SEND_MESSAGE,
@@ -243,14 +256,12 @@ impl McpLink {
         let Some((text, images)) = self.unread.pop_front() else {
             return;
         };
-        let pictures = match images.len() {
-            0 => String::new(),
-            1 => " They attached the picture below.".to_string(),
-            count => format!(" They attached the {count} pictures below."),
-        };
-        let said = format!(
-            "The person wrote in the app: \"{text}\".{pictures} Do what it asks, answer with send_message, then call wait_for_message again."
-        );
+        let said = json!({
+            "status": "message",
+            "text": text,
+            "image_count": images.len(),
+        })
+        .to_string();
         self.send_images(cx, id, &images);
         self.answer(cx, id, &said, false);
         self.working = true;
@@ -495,8 +506,13 @@ impl McpLink {
         }
         if self.listen.is_event(event).is_some() {
             if let Some(id) = self.listener.take() {
-                let quiet = "No new message yet. Call wait_for_message again to keep listening.";
-                self.answer(cx, id, quiet, false);
+                let quiet = json!({
+                    "status": "timeout",
+                    "text": "",
+                    "image_count": 0,
+                })
+                .to_string();
+                self.answer(cx, id, &quiet, false);
                 cx.stop_timer(self.gone);
                 self.gone = cx.start_timeout(GONE_IDLE);
             }
@@ -543,10 +559,17 @@ impl McpLink {
                         continue;
                     };
                     if name == END_SESSION {
-                        self.answer(cx, id, "Session ended.", false);
+                        let ended = json!({
+                            "status": "ended",
+                            "reason": "session_ended",
+                            "text": "",
+                            "image_count": 0,
+                        })
+                        .to_string();
+                        self.answer(cx, id, &ended, false);
                         if let Some(older) = self.listener.take() {
                             cx.stop_timer(self.listen);
-                            self.answer(cx, older, "Session ended.", false);
+                            self.answer(cx, older, &ended, false);
                         }
                         self.working = false;
                         cx.stop_timer(self.quiet);
@@ -576,10 +599,22 @@ impl McpLink {
                             continue;
                         }
                         if let Some(older) = self.listener.replace(id) {
-                            self.answer(cx, older, "A newer wait took over.", false);
+                            let replaced = json!({
+                                "status": "ended",
+                                "reason": "superseded",
+                                "text": "",
+                                "image_count": 0,
+                            })
+                            .to_string();
+                            self.answer(cx, older, &replaced, false);
                         }
+                        let wait_secs = message["arguments"]
+                            .get("timeout_seconds")
+                            .and_then(Value::as_f64)
+                            .map(|s| s.clamp(MIN_LISTEN_SECONDS, MAX_LISTEN_SECONDS))
+                            .unwrap_or(LISTEN_SECONDS);
                         cx.stop_timer(self.listen);
-                        self.listen = cx.start_timeout(LISTEN_SECONDS);
+                        self.listen = cx.start_timeout(wait_secs);
                         cx.stop_timer(self.gone);
                         continue;
                     }
