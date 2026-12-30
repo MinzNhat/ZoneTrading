@@ -9,6 +9,7 @@ All notable changes are written here. The format follows
 ## [1.0.12] - 2026-12-30
 
 ### Improved
+- **Modify dialog Partial TP (Limit, Stop & Positions)**: Added full Partial TP rows (`+ Add target` / remove) directly to the Modify order/position dialog so users can add, edit, or clear partial TPs for Limit orders, Stop orders, and open Positions from both the Orders/Positions table and the chart.
 - **MCP `get_candles` reliability & pure JSON**: Reuse prefetched `MarketController::cached_candles` and bare-symbol matching, raise background multi-TF fetch timeout from 10s to 30s, and always return pure JSON with structured `errors` (never prose prefixed before JSON).
 - **MCP `draw` HTF past & future anchors**: Allow historical HTF timestamps before currently loaded LTF candles (drawings are shared by symbol across all timeframes), and allow flexible future projection horizons (up to 45 days for Elliott waves, path, fib/gann/channels, rays; 120 bars / 7 days for standard tools; still strictly capped by Replay cursor).
 - **MCP `get_market_structure` multi-timeframe**: Support `timeframes: ["1d","4h","1h"]` array to fetch and compute swings/BOS/OB/FVG across multiple timeframes in a single call.

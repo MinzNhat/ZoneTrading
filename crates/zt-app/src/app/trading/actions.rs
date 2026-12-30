@@ -1,7 +1,7 @@
 //! Trading UI action handlers, bottom panel resize, row presses, and order form dispatch.
 use crate::app::{App, BottomTab, QuickTradePlace};
 use crate::features::trading::{
-    form::{Form, FormAction, FormDialogWidgetRefExt},
+    form::{Form, FormAction, FormDialogWidgetRefExt, TargetsConfig},
     review::ReviewDialogWidgetRefExt,
     risk::RiskDialogWidgetRefExt,
     slider::LotSliderWidgetRefExt,
@@ -593,6 +593,15 @@ impl App {
                             extra: None,
                             secret: false,
                             slider: None,
+                            targets: Some(TargetsConfig {
+                                existing: one
+                                    .partial_take_profits
+                                    .iter()
+                                    .map(|t| (t.price, t.quantity))
+                                    .collect(),
+                                total_lots: one.quantity,
+                                digits,
+                            }),
                         };
                         let dialog = self.ui.form_dialog(cx, ids!(trade_form));
                         dialog.open(cx, form, locale);
@@ -632,6 +641,15 @@ impl App {
                         extra: None,
                         secret: false,
                         slider: None,
+                        targets: Some(TargetsConfig {
+                            existing: one
+                                .partial_take_profits
+                                .iter()
+                                .map(|t| (t.price, t.quantity))
+                                .collect(),
+                            total_lots: one.quantity,
+                            digits,
+                        }),
                     };
                     self.ui
                         .form_dialog(cx, ids!(trade_form))
@@ -686,6 +704,7 @@ impl App {
                             extra: None,
                             secret: false,
                             slider: None,
+                            targets: None,
                         };
                         self.ui
                             .form_dialog(cx, ids!(trade_form))
@@ -751,6 +770,7 @@ impl App {
             extra: None,
             secret: false,
             slider: None,
+            targets: None,
         };
         self.ui
             .form_dialog(cx, ids!(trade_form))
@@ -799,6 +819,7 @@ impl App {
             extra: None,
             secret: false,
             slider: Some((notches, step, default_lots)),
+            targets: None,
         };
         self.ui
             .form_dialog(cx, ids!(trade_form))
@@ -808,20 +829,74 @@ impl App {
     fn handle_form(&mut self, cx: &mut Cx, action: FormAction) {
         let bearer = self.auth.bearer();
         match (self.desk.editing.clone(), action) {
-            (Some(Editing::Position(ticket)), FormAction::Save([stop, target, _])) => {
+            (Some(Editing::Position(ticket)), FormAction::Save([stop, target, _], targets)) => {
                 let prices = [None, number(&stop), number(&target)];
-                self.trading.modify(cx, ticket, false, prices, bearer);
+                self.trading
+                    .modify(cx, ticket, false, prices, bearer.clone());
+                if let Some(rows) = targets {
+                    let existing = self
+                        .trading
+                        .snapshot
+                        .as_ref()
+                        .and_then(|s| s.positions.iter().find(|p| p.ticket == ticket))
+                        .map(|p| p.partial_take_profits.clone())
+                        .unwrap_or_default();
+                    let next: Vec<zt_core::trading::PartialTarget> = rows
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (price, quantity))| zt_core::trading::PartialTarget {
+                            id: format!("tp-{}", i + 1),
+                            price,
+                            quantity,
+                        })
+                        .collect();
+                    let same = existing.len() == next.len()
+                        && existing.iter().zip(&next).all(|(a, b)| {
+                            (a.price - b.price).abs() < 1e-9
+                                && (a.quantity - b.quantity).abs() < 1e-9
+                        });
+                    if !same {
+                        self.trading.set_partial_targets(cx, ticket, next, bearer);
+                    }
+                }
             }
-            (Some(Editing::Order(ticket)), FormAction::Save([entry, stop, target])) => {
+            (Some(Editing::Order(ticket)), FormAction::Save([entry, stop, target], targets)) => {
                 let prices = [number(&entry), number(&stop), number(&target)];
-                self.trading.modify(cx, ticket, true, prices, bearer);
+                self.trading
+                    .modify(cx, ticket, true, prices, bearer.clone());
+                if let Some(rows) = targets {
+                    let existing = self
+                        .trading
+                        .snapshot
+                        .as_ref()
+                        .and_then(|s| s.orders.iter().find(|o| o.ticket == ticket))
+                        .map(|o| o.partial_take_profits.clone())
+                        .unwrap_or_default();
+                    let next: Vec<zt_core::trading::PartialTarget> = rows
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (price, quantity))| zt_core::trading::PartialTarget {
+                            id: format!("tp-{}", i + 1),
+                            price,
+                            quantity,
+                        })
+                        .collect();
+                    let same = existing.len() == next.len()
+                        && existing.iter().zip(&next).all(|(a, b)| {
+                            (a.price - b.price).abs() < 1e-9
+                                && (a.quantity - b.quantity).abs() < 1e-9
+                        });
+                    if !same {
+                        self.trading.set_partial_targets(cx, ticket, next, bearer);
+                    }
+                }
             }
-            (Some(Editing::PartialClose(ticket)), FormAction::Save([lots, _, _])) => {
+            (Some(Editing::PartialClose(ticket)), FormAction::Save([lots, _, _], _)) => {
                 if let Some(part) = number(&lots) {
                     self.trading.close(cx, ticket, Some(part), bearer);
                 }
             }
-            (Some(Editing::JournalEdit(id)), FormAction::Save([notes, emotion, tags_raw])) => {
+            (Some(Editing::JournalEdit(id)), FormAction::Save([notes, emotion, tags_raw], _)) => {
                 let tags: Vec<String> = tags_raw
                     .split(',')
                     .map(|s| s.trim().to_string())
@@ -830,7 +905,7 @@ impl App {
                 self.trading
                     .update_journal(cx, &id, &notes, &emotion, None, &tags, bearer);
             }
-            (Some(Editing::SymbolMatch), FormAction::Save([trade_symbol, _, _])) => {
+            (Some(Editing::SymbolMatch), FormAction::Save([trade_symbol, _, _], _)) => {
                 let trade_symbol = trade_symbol.trim().to_string();
                 if !trade_symbol.is_empty() {
                     let place = self.place(cx);

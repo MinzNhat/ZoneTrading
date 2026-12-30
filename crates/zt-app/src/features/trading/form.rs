@@ -4,7 +4,8 @@ use super::slider::LotSliderWidgetExt;
 use crate::i18n::{Locale, Message};
 use makepad_widgets::{modal::ModalWidgetExt, *};
 use zt_ui::components::{
-    ZtButtonWidgetExt, ZtInputWidgetRefExt, ZtLabelWidgetExt, ZtLabelWidgetRefExt,
+    ZtButtonWidgetExt, ZtButtonWidgetRefExt, ZtInputWidgetRefExt, ZtLabelWidgetExt,
+    ZtLabelWidgetRefExt,
 };
 
 #[rustfmt::skip]
@@ -19,6 +20,15 @@ mod dsl {
             flow: Down spacing: 4
             caption := ZtLabel{ width: Fill size: 10 tone: Tone.Muted }
             field := ZtField{ width: Fill height: 30 radius: 5 surface: Surface.Field spacing: 0 icon.visible: false }
+        }
+        let TargetRow = View{
+            visible: false
+            width: Fill height: 28
+            flow: Right spacing: 4
+            align: Align{x: 0.0 y: 0.5}
+            tp_price := ZtField{ width: Fill height: 28 radius: 5 surface: Surface.Field spacing: 0 icon.visible: false }
+            tp_lots := ZtField{ width: 68 height: 28 radius: 5 surface: Surface.Field spacing: 0 icon.visible: false }
+            tp_remove := ZtIconButton{ width: 24 height: 24 icon: IconName.Close icon_size: 11 icon_stroke: 1.7 radius: 4 tone: Tone.Muted }
         }
 
         mod.widgets.FormDialogBase = #(FormDialog::register_widget(vm))
@@ -53,6 +63,22 @@ mod dsl {
                         first := Line{}
                         second := Line{}
                         third := Line{}
+                        targets_wrap := View{
+                            visible: false
+                            width: Fill height: Fit
+                            flow: Down spacing: 6
+                            View{
+                                width: Fill height: 22
+                                flow: Right spacing: 6
+                                align: Align{x: 0.0 y: 0.5}
+                                targets_caption := ZtLabel{ width: Fill size: 10 tone: Tone.Muted }
+                                add_target := ZtButton{ height: 22 radius: 4 padding_x: 7 size: 10 icon: IconName.Plus icon_size: 11 variant: ButtonVariant.Outline }
+                            }
+                            target_0 := TargetRow{}
+                            target_1 := TargetRow{}
+                            target_2 := TargetRow{}
+                            target_3 := TargetRow{}
+                        }
                         note := ZtLabel{ width: Fill wrap: true size: 11 tone: Tone.Muted }
                     }
                     ZtPanel{
@@ -80,7 +106,7 @@ pub fn script_mod(vm: &mut ScriptVm) {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum FormAction {
-    Save([String; 3]),
+    Save([String; 3], Option<Vec<(f64, f64)>>),
     Extra([String; 3]),
     /// The footer's remove button, such as forgetting saved Telegram settings.
     Remove,
@@ -89,6 +115,13 @@ pub enum FormAction {
 }
 
 pub type SliderConfig = (Vec<(f64, String)>, f64, f64);
+
+/// Optional partial take-profit editor shown in Modify dialogs for Positions, Limit & Stop orders.
+pub struct TargetsConfig {
+    pub existing: Vec<(f64, f64)>,
+    pub total_lots: f64,
+    pub digits: usize,
+}
 
 /// What a dialog asks: its title, a hint, and up to three captions with their first values.
 pub struct Form<'a> {
@@ -101,6 +134,8 @@ pub struct Form<'a> {
     pub secret: bool,
     /// Optional notched slider `(notches, step, initial)` synced with field 0 (e.g. Partial Close).
     pub slider: Option<SliderConfig>,
+    /// Optional partial take-profit targets section.
+    pub targets: Option<TargetsConfig>,
 }
 
 #[derive(Script, ScriptHook, Widget)]
@@ -109,9 +144,28 @@ pub struct FormDialog {
     source: ScriptObjectRef,
     #[deref]
     view: View,
+    #[rust]
+    has_targets: bool,
+    #[rust]
+    target_count: usize,
+    #[rust]
+    total_lots: f64,
+    #[rust]
+    locale: Locale,
 }
 
 const LINES: [&[LiveId]; 3] = [ids!(first), ids!(second), ids!(third)];
+const TARGET_ROWS: [&[LiveId]; 4] = [
+    ids!(target_0),
+    ids!(target_1),
+    ids!(target_2),
+    ids!(target_3),
+];
+
+fn parse_pos(text: &str) -> Option<f64> {
+    let v = text.trim().replace(',', ".").parse::<f64>().ok()?;
+    (v.is_finite() && v > 0.0).then_some(v)
+}
 
 impl FormDialog {
     fn values(&self, cx: &Cx) -> [String; 3] {
@@ -119,6 +173,43 @@ impl FormDialog {
             let field = self.view.widget(cx, line).zt_input(cx, ids!(field.input));
             field.text().trim().to_string()
         })
+    }
+
+    fn read_targets(&self, cx: &Cx) -> Option<Vec<(f64, f64)>> {
+        if !self.has_targets {
+            return None;
+        }
+        let mut out = Vec::new();
+        for id in TARGET_ROWS.iter().take(self.target_count) {
+            let row = self.view.widget(cx, id);
+            let p = parse_pos(&row.zt_input(cx, ids!(tp_price.input)).text());
+            let q = parse_pos(&row.zt_input(cx, ids!(tp_lots.input)).text());
+            if let (Some(price), Some(lots)) = (p, q) {
+                out.push((price, lots));
+            }
+        }
+        Some(out)
+    }
+
+    fn sync_target_rows(&self, cx: &mut Cx) {
+        let view = &self.view;
+        view.widget(cx, ids!(targets_wrap))
+            .set_visible(cx, self.has_targets);
+        if !self.has_targets {
+            return;
+        }
+        let price_word = self.locale.text(Message::Price);
+        let lots_word = self.locale.text(Message::TradeLots);
+        for (at, id) in TARGET_ROWS.into_iter().enumerate() {
+            let row = view.widget(cx, id);
+            row.set_visible(cx, at < self.target_count);
+            row.zt_input(cx, ids!(tp_price.input))
+                .set_placeholder(cx, &format!("TP{} · {price_word}", at + 1));
+            row.zt_input(cx, ids!(tp_lots.input))
+                .set_placeholder(cx, lots_word);
+        }
+        view.zt_button(cx, ids!(add_target))
+            .set_visible(cx, self.target_count < TARGET_ROWS.len());
     }
 }
 
@@ -140,10 +231,57 @@ impl Widget for FormDialog {
                 .zt_input(cx, ids!(field.input));
             input.set_text(cx, &format!("{val:.2}"));
         }
+        if self.has_targets {
+            if self.view.zt_button(cx, ids!(add_target)).clicked(actions)
+                && self.target_count < TARGET_ROWS.len()
+            {
+                let used: f64 = TARGET_ROWS[..self.target_count]
+                    .iter()
+                    .filter_map(|id| {
+                        parse_pos(
+                            &self
+                                .view
+                                .widget(cx, id)
+                                .zt_input(cx, ids!(tp_lots.input))
+                                .text(),
+                        )
+                    })
+                    .sum();
+                let rem = (self.total_lots - used).max(0.0);
+                let share = (((rem * 0.5) * 100.0).floor() / 100.0)
+                    .max(0.01)
+                    .min(rem.max(0.01));
+                let row = self.view.widget(cx, TARGET_ROWS[self.target_count]);
+                row.zt_input(cx, ids!(tp_price.input)).set_text(cx, "");
+                row.zt_input(cx, ids!(tp_lots.input))
+                    .set_text(cx, &format!("{share:.2}"));
+                self.target_count += 1;
+                self.sync_target_rows(cx);
+                self.view.redraw(cx);
+            }
+            for (at, id) in TARGET_ROWS.iter().enumerate().take(self.target_count) {
+                let row = self.view.widget(cx, id);
+                if row.zt_button(cx, ids!(tp_remove)).clicked(actions) {
+                    for next in at..self.target_count - 1 {
+                        let below = self.view.widget(cx, TARGET_ROWS[next + 1]);
+                        let here = self.view.widget(cx, TARGET_ROWS[next]);
+                        for field in [ids!(tp_price.input), ids!(tp_lots.input)] {
+                            here.zt_input(cx, field)
+                                .set_text(cx, &below.zt_input(cx, field).text());
+                        }
+                    }
+                    self.target_count -= 1;
+                    self.sync_target_rows(cx);
+                    self.view.redraw(cx);
+                    break;
+                }
+            }
+        }
         if self.view.zt_button(cx, ids!(save)).clicked(actions) {
             let values = self.values(cx);
+            let targets = self.read_targets(cx);
             self.view.modal(cx, ids!(modal)).close(cx);
-            cx.widget_action(self.widget_uid(), FormAction::Save(values));
+            cx.widget_action(self.widget_uid(), FormAction::Save(values, targets));
         }
         if self.view.zt_button(cx, ids!(remove)).clicked(actions) {
             self.view.modal(cx, ids!(modal)).close(cx);
@@ -162,9 +300,10 @@ impl Widget for FormDialog {
 
 impl FormDialogRef {
     pub fn open(&self, cx: &mut Cx, form: Form, locale: Locale) {
-        let Some(dialog) = self.borrow() else {
+        let Some(mut dialog) = self.borrow_mut() else {
             return;
         };
+        dialog.locale = locale;
         let view = &dialog.view;
         view.zt_label(cx, ids!(title)).set_text(cx, form.title);
         view.zt_label(cx, ids!(hint)).set_text(cx, form.hint);
@@ -188,6 +327,37 @@ impl FormDialogRef {
                 input.set_placeholder(cx, locale.text(Message::TradeOptional));
             }
         }
+        if let Some(cfg) = form.targets {
+            dialog.has_targets = true;
+            dialog.total_lots = cfg.total_lots;
+            dialog.target_count = cfg.existing.len().min(TARGET_ROWS.len());
+            dialog
+                .view
+                .zt_label(cx, ids!(targets_caption))
+                .set_text(cx, locale.text(Message::TradePartials));
+            dialog
+                .view
+                .zt_button(cx, ids!(add_target))
+                .set_text(cx, locale.text(Message::TradeAddTarget));
+            for (at, id) in TARGET_ROWS.into_iter().enumerate() {
+                let row = dialog.view.widget(cx, id);
+                if let Some(&(price, lots)) = cfg.existing.get(at) {
+                    row.zt_input(cx, ids!(tp_price.input))
+                        .set_text(cx, &format!("{price:.*}", cfg.digits));
+                    row.zt_input(cx, ids!(tp_lots.input))
+                        .set_text(cx, &format!("{lots:.2}"));
+                } else {
+                    row.zt_input(cx, ids!(tp_price.input)).set_text(cx, "");
+                    row.zt_input(cx, ids!(tp_lots.input)).set_text(cx, "");
+                }
+            }
+        } else {
+            dialog.has_targets = false;
+            dialog.target_count = 0;
+            dialog.total_lots = 0.0;
+        }
+        dialog.sync_target_rows(cx);
+        let view = &dialog.view;
         let first = view.widget(cx, ids!(first)).zt_input(cx, ids!(field.input));
         first.set_secret(cx, form.secret);
         let extra = view.zt_button(cx, ids!(extra));
