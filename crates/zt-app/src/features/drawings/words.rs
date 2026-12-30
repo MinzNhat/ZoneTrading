@@ -138,6 +138,15 @@ impl Widget for WordsEditor {
 impl WordsEditorRef {
     /// Begins capturing keyboard/IME input for the drawing `id`.
     pub fn open(&self, cx: &mut Cx, id: String, words: &str) {
+        self.open_inner(cx, id, words, true);
+    }
+
+    /// Opens inline editing visuals for automated typing (Zoni) without taking OS keyboard/IME focus.
+    pub fn open_silent(&self, cx: &mut Cx, id: String, words: &str) {
+        self.open_inner(cx, id, words, false);
+    }
+
+    fn open_inner(&self, cx: &mut Cx, id: String, words: &str, focus: bool) {
         let Some(mut editor) = self.borrow_mut() else {
             return;
         };
@@ -145,7 +154,7 @@ impl WordsEditorRef {
         editor.edited = Some((id, words.to_string()));
         editor.typed = words.to_string();
         editor.last_selection = (words.len(), words.len());
-        editor.wants_keyboard = true;
+        editor.wants_keyboard = focus;
         let input = editor.view.zt_input(cx, ids!(input));
         input.set_text(cx, words);
         input.set_placeholder(cx, "");

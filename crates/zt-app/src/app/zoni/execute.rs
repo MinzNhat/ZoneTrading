@@ -107,6 +107,7 @@ impl App {
                     let context = self.pine_context(cx, self.chart.pine_place);
                     let editor = self.ui.pine_editor(cx, ids!(pine_editor));
                     editor.open(cx, "", None, &context, self.locale);
+                    editor.suppress_keyboard(cx);
                 }
                 self.ui.pine_editor(cx, ids!(pine_editor)).open_tour(cx);
             }
@@ -115,6 +116,7 @@ impl App {
                 let context = self.pine_context(cx, self.chart.pine_place);
                 let editor = self.ui.pine_editor(cx, ids!(pine_editor));
                 editor.open(cx, source, None, &context, self.locale);
+                editor.suppress_keyboard(cx);
                 return Self::pine_outcome(source);
             }
             Command::GetCandles { .. }

@@ -206,7 +206,9 @@ impl App {
                 if let Some(chart) = command.chart().filter(|one| *one < self.charts(cx).len()) {
                     self.activate(cx, chart);
                 }
-                self.ui.symbol_search(cx, ids!(symbol_search)).open(cx, "");
+                self.ui
+                    .symbol_search(cx, ids!(symbol_search))
+                    .open_without_keyboard(cx, "");
                 let _ = symbol;
                 None
             }
@@ -229,6 +231,7 @@ impl App {
                 let context = self.pine_context(cx, self.chart.pine_place);
                 let editor = self.ui.pine_editor(cx, ids!(pine_editor));
                 editor.open(cx, "", None, &context, self.locale);
+                editor.suppress_keyboard(cx);
                 None
             }
             Deed::CodeMenu => {

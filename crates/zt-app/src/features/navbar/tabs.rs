@@ -622,12 +622,13 @@ impl WorkspaceTabsRef {
         })
     }
 
-    /// Opens the open tab's name for typing, empty, the way a double click does.
+    /// Opens the open tab's name for automated typing (Zoni) without taking OS keyboard focus.
     pub fn begin_typing(&self, cx: &mut Cx) {
         if let Some(mut row) = self.borrow_mut() {
             let active = row.active;
             row.reveal = true;
             row.start_rename(cx, active);
+            row.edit_next = false;
             row.editor.set_text(cx, "");
         }
     }

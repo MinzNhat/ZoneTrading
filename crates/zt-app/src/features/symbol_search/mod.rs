@@ -631,6 +631,15 @@ impl SymbolSearchRef {
 
     /// Opens with what was typed so far, or empty.
     pub fn open(&self, cx: &mut Cx, typed: &str) {
+        self.open_inner(cx, typed, true);
+    }
+
+    /// Opens visually for automated Zoni actions without popping up the user's virtual keyboard.
+    pub fn open_without_keyboard(&self, cx: &mut Cx, typed: &str) {
+        self.open_inner(cx, typed, false);
+    }
+
+    fn open_inner(&self, cx: &mut Cx, typed: &str, focus: bool) {
         if let Some(mut search) = self.borrow_mut() {
             if search.is_open(cx) {
                 return;
@@ -644,7 +653,7 @@ impl SymbolSearchRef {
             search.find(cx);
             search.view.zt_dialog(cx, ids!(content)).reset();
             search.view.modal(cx, ids!(modal)).open(cx);
-            search.wants_keyboard = true;
+            search.wants_keyboard = focus;
         }
     }
 

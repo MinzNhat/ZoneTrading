@@ -521,6 +521,16 @@ impl App {
     pub(super) fn end_ai_run(&mut self, cx: &mut Cx) {
         let panel = self.ui.assistant_panel(cx, ids!(assistant));
         panel.set_busy(cx, None);
+        // Ensure no leftover drawing popover or tool lock remains after Zoni finishes.
+        self.ui.drawing_rail(cx, ids!(drawing_rail)).close(cx);
+        for place in 0..self.charts(cx).len() {
+            self.with_pane(cx, place, |cx, pane| {
+                pane.drawing_bar_close_popovers(cx);
+                pane.close_inline_words_silent(cx);
+            });
+        }
+        self.chart.hand.tool = None;
+        self.refresh_tools(cx);
         // Between an MCP chat's calls the run only pauses: what the person opened stays open.
         if !self.zoni.assistant.mcp.on {
             panel.release_kept_open();

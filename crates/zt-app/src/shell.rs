@@ -85,8 +85,9 @@ script_mod! {
                 chrome: WindowChrome.Custom
                 body +: {
                     flow: Overlay
-                    // The page shrinks above the phone's keyboard, so the bar stays in place.
-                    keyboard_resize: true
+                    // Pan focused inputs above the keyboard without shrinking the whole window
+                    // (shrinking leaves an empty black strip below the layout on tablets).
+                    keyboard_resize: false
                     // Shows behind the phone's status and navigation bars.
                     ZtPanel { height: mod.widgets.SAFE_INSET_PAD_TOP surface: Surface.Bar }
                     View {

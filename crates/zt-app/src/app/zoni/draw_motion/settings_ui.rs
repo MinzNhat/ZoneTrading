@@ -345,7 +345,7 @@ impl DrawMotion {
                                 pane.drawing_bar_set_text_size_input(
                                     cx,
                                     &format!("{}", sz.round() as i32),
-                                    true,
+                                    false,
                                 );
                             }
                         }

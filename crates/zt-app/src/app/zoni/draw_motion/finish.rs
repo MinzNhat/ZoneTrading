@@ -51,11 +51,14 @@ impl DrawMotion {
                 return (cursors, None);
             }
         }
+        rail.close(cx);
         rail.pick_pointer(cx);
         if let Some(was_hidden) = self.restored_rail_hidden.take() {
             rail.set_hidden(cx, was_hidden);
         }
         app.with_pane(cx, place, |cx, pane| {
+            pane.drawing_bar_close_popovers(cx);
+            pane.close_inline_words_silent(cx);
             pane.set_zoni_previews(cx, Vec::new());
             pane.with_chart(cx, |cx, chart| {
                 chart.edit_board(cx, |board, _, _| {
@@ -65,6 +68,8 @@ impl DrawMotion {
             });
             pane.refresh_drawing_bar(cx);
         });
+        app.chart.hand.tool = None;
+        app.refresh_tools(cx);
         self.phase = MotionPhase::Finished;
         (cursors, Some(self.take_outcome(None)))
     }

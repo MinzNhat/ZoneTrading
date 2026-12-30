@@ -341,7 +341,11 @@ fn apply_edit(snapshot: &mut trading::Snapshot, ticket: i64, edit: &Edit) -> boo
                 had
             }
             Edit::Targets(all) => {
-                let had = one.partial_take_profits == *all;
+                let had = one.partial_take_profits.len() == all.len()
+                    && one.partial_take_profits.iter().zip(all).all(|(a, b)| {
+                        near(Some(a.price), Some(b.price))
+                            && near(Some(a.quantity), Some(b.quantity))
+                    });
                 one.partial_take_profits = all.clone();
                 had
             }

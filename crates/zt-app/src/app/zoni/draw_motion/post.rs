@@ -246,7 +246,7 @@ impl DrawMotion {
                     }
                     ctx.app.with_pane(ctx.cx, ctx.place, |cx, pane| {
                         pane.drawing_bar_set_extend(cx, true, bars);
-                        pane.drawing_bar_set_extend_input(cx, "", true);
+                        pane.drawing_bar_set_extend_input(cx, "", false);
                     });
                     *ctx.cursor_from = *ctx.lead_pos;
                     *sub = ExtendSub::FlyToInput;
@@ -277,7 +277,7 @@ impl DrawMotion {
                 if next_done != digits_done {
                     let partial = &bars_str[..next_done];
                     ctx.app.with_pane(ctx.cx, ctx.place, |cx, pane| {
-                        pane.drawing_bar_set_extend_input(cx, partial, true);
+                        pane.drawing_bar_set_extend_input(cx, partial, false);
                     });
                     *sub = ExtendSub::TypeDigits {
                         digits_done: next_done,

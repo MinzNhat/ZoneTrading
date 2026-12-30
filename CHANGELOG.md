@@ -6,6 +6,15 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.11] - 2026-12-30
+
+### Fixed
+- **Duplicate striped candles after rollover**: Lock `BrokerClock` to `"ny-close"` for known NY-close brokers and ignore frozen ticks (`stamp <= _last_stamp`) during market breaks so timestamps never drift every 15 minutes; update `Chart::refresh_candles` to replace the tail from `newer.first().time` onward so timestamp corrections self-heal.
+- **Tablet bottom black strip on input focus**: Set `keyboard_resize: false` on the root window body so focused inputs pan above the keyboard without shrinking the entire layout and leaving an empty black band at the bottom.
+- **Zoni AI popping up user virtual keyboard**: Open inline drawing words, symbol search, tab rename, Pine editor, and drawing bar inputs silently without taking OS keyboard/IME focus during Zoni automation, and dismiss active IME when a Zoni run starts.
+- **Drawing tools unresponsive after Zoni actions**: Close all `DrawingBar` popovers, `DrawingRail` popups, and inline editors and reset `hand.tool` when `DrawMotion` finishes, aborts, or `end_ai_run` runs.
+- **Limit & Stop order Partial TP**: Clamp initial `+ Partial` draft price strictly before any final TP, calculate remaining unallocated lots for multiple partial TPs, preserve pending order partial TP lots on chart drag, use float-epsilon matching for pending order target edits, and reuse `found_in_orders` in `LiveTrading.execute`.
+
 ## [1.0.10] - 2026-12-30
 
 ### Fixed

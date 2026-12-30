@@ -219,6 +219,9 @@ impl App {
         if changes.is_empty() {
             return;
         }
+        // Release any active text input focus / OS virtual keyboard before Zoni animates.
+        cx.set_key_focus(Area::Empty);
+        cx.hide_text_ime();
         cx.stop_timer(self.zoni.assistant.mcp_reply_unfold);
         let panel = self.ui.assistant_panel(cx, ids!(assistant));
         // Already moving (or lingering/tidying/ending): keep the panel folded and append steps.
