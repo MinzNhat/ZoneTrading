@@ -771,7 +771,15 @@ impl CandleChart {
             self.forget_history_ask(cx);
             return self.redraw(cx);
         }
-        let merged = merge_history(newer, &self.candles);
+        // Replace the tail from `first.time` onward so any server timestamp shift self-heals
+        // instead of interleaving duplicate bars beside older copies.
+        let merged: Vec<Candle> = self
+            .candles
+            .iter()
+            .take_while(|one| one.time < first.time)
+            .copied()
+            .chain(newer.iter().copied())
+            .collect();
         self.replace(cx, merged);
     }
 

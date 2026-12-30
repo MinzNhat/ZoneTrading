@@ -1148,10 +1148,12 @@ class LiveTrading:
                 raise HTTPException(403, blocked)
             m = self.mt5
             original = None
+            found_in_orders = False
             if body.action in ("close", "modify-position", "set-targets", "set-be-trigger"):
                 rows = m.positions_get(ticket=body.ticket) if body.ticket else ()
                 if not rows and body.action in ("set-targets", "set-be-trigger"):
                     rows = m.orders_get(ticket=body.ticket) if body.ticket else ()
+                    found_in_orders = bool(rows)
                 if not rows:
                     raise HTTPException(404, "Position or pending order no longer exists.")
                 original = rows[0]
@@ -1220,9 +1222,7 @@ class LiveTrading:
                     self.results.popitem(last=False)
                 return payload
             is_pending_target = (
-                body.action == "set-targets"
-                and original is not None
-                and int(original.ticket) in {int(row.ticket) for row in (m.orders_get() or ())}
+                body.action == "set-targets" and original is not None and found_in_orders
             )
             target_key = (
                 (body.login, body.server, int(original.ticket))

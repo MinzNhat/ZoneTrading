@@ -515,7 +515,9 @@ impl DrawMotion {
     pub fn finish_instantly(&mut self, app: &mut App, cx: &mut Cx) -> DrawOutcome {
         let place = self.place;
         app.with_pane(cx, place, |cx, pane| {
+            pane.drawing_bar_close_popovers(cx);
             pane.commit_inline_words(cx);
+            pane.close_inline_words_silent(cx);
             pane.set_synthetic_marquee(cx, None);
             pane.cancel_synthetic_draw(cx);
             pane.set_zoni_previews(cx, Vec::new());

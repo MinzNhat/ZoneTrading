@@ -917,6 +917,12 @@ impl ChartPane {
             .close_popover(cx, pop_id);
     }
 
+    pub fn drawing_bar_close_popovers(&self, cx: &mut Cx) {
+        self.view
+            .drawing_bar(cx, ids!(drawing_bar))
+            .close_popovers(cx);
+    }
+
     pub fn drawing_bar_apply_text_colour_and_close(&self, cx: &mut Cx, hex: &str) {
         self.view
             .drawing_bar(cx, ids!(drawing_bar))
@@ -943,7 +949,7 @@ impl ChartPane {
         self.with_chart(cx, |cx, chart| chart.set_live_text(cx, &id, initial));
         self.view
             .words_editor(cx, ids!(words_editor))
-            .open(cx, id, initial);
+            .open_silent(cx, id, initial);
     }
 
     pub fn update_inline_words(&mut self, cx: &mut Cx, id: &str, text: &str) {

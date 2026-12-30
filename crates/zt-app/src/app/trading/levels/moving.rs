@@ -143,12 +143,8 @@ impl App {
                     .partial_id
                     .as_ref()
                     .and_then(|id| {
-                        snapshot
-                            .positions
-                            .iter()
-                            .find(|p| p.ticket == ticket)?
-                            .partial_take_profits
-                            .iter()
+                        partial_targets(snapshot, ticket, moved.order)
+                            .into_iter()
                             .find(|p| &p.id == id)
                             .map(|p| p.quantity)
                     })

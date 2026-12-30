@@ -103,14 +103,29 @@ impl App {
             changed = true;
         } else if ui.zt_button(cx, ids!(ls_tp1)).clicked(actions) {
             let near = near_px(44.0, 0.07, 0.002);
-            let init = round_px(
-                cur_tp
-                    .map(|tp| (tp - entry) * 0.5)
-                    .filter(|step| step.abs() <= near * 1.8)
-                    .map(|step| entry + step)
-                    .unwrap_or_else(|| entry + sign * near),
-            );
-            sheet.draft = Some((LevelField::PartialTp, init, Some(half(qty).unwrap_or(qty))));
+            let step = match cur_tp {
+                Some(tp) if (tp - entry) * sign > 0.0 => {
+                    let tp_dist = (tp - entry).abs();
+                    if tp_dist <= near * 1.8 {
+                        tp_dist * 0.5
+                    } else {
+                        near.min(tp_dist * 0.5)
+                    }
+                }
+                _ => near,
+            };
+            let init = round_px(entry + sign * step);
+            let allocated: f64 = partial_targets(&snapshot, sheet.ticket, sheet.order)
+                .iter()
+                .map(|t| t.quantity)
+                .sum();
+            let remaining = (qty - allocated).max(0.0);
+            let default_lots = if remaining > 0.0 {
+                half(remaining).unwrap_or(remaining)
+            } else {
+                half(qty).unwrap_or(qty)
+            };
+            sheet.draft = Some((LevelField::PartialTp, init, Some(default_lots)));
             changed = true;
         } else if !sheet.order && ui.zt_button(cx, ids!(ls_be_now)).clicked(actions) {
             let prices = [None, Some(entry), cur_tp];

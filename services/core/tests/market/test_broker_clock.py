@@ -44,6 +44,24 @@ class BrokerClockTests(TestCase):
         clock.observe(now - 2 * 86400, now, "ICMarketsSC-Demo")
         self.assertEqual(clock.mode, "ny-close")
 
+    def test_frozen_ticks_during_rollover_break_never_drift_offset(self):
+        # XAUUSD daily rollover (1 hour break): tick stays frozen while wall clock advances
+        # through 15/30/45/60 min boundaries. Neither known nor unknown brokers may drift.
+        t0 = stamp("2026-12-29T22:00:00+00:00")
+        ic = BrokerClock()
+        ic.observe(t0 + 7200, t0, "ICMarketsSC-Demo")
+        self.assertEqual(ic.mode, "ny-close")
+        for minutes in (15, 30, 45, 60):
+            ic.observe(t0 + 7200, t0 + minutes * 60, "ICMarketsSC-Demo")
+            self.assertEqual(ic.mode, "ny-close")
+
+        other = BrokerClock()
+        other.observe(t0 + 7200, t0, "CustomBroker-Live")
+        self.assertEqual(other.mode, "fixed:7200")
+        for minutes in (15, 30, 45, 60):
+            other.observe(t0 + 7200, t0 + minutes * 60, "CustomBroker-Live")
+            self.assertEqual(other.mode, "fixed:7200")
+
     def test_adapter_converts_rows_request_bounds_live_ticks_and_deal_times_consistently(self):
         utc = stamp("2026-10-26T12:00:00+00:00")
         raw = utc + 10800

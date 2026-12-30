@@ -47,21 +47,32 @@ class BrokerClock:
         self.policy = policy
         self.mode = "UTC" if policy == "auto" else policy
         self.identity = ""
+        self._last_stamp = 0.0
 
     def observe(self, stamp, now, identity):
         if self.policy != "auto":
             return
         if identity != self.identity:
-            self.identity, self.mode = identity, "UTC"
-        delta = stamp - now
-        offset = round(delta / 900) * 900
+            self.identity, self.mode, self._last_stamp = identity, "UTC", 0.0
         compact = "".join(ch for ch in identity.lower() if ch.isalnum())
         known = any(broker in compact for broker in NY_CLOSE_BROKERS)
+        if known:
+            # Known NY-close brokers always run America/New_York + 7h (UTC+2/+3).
+            # Never let a frozen tick during daily rollover or weekend breaks downgrade this.
+            self.mode = "ny-close"
+            if stamp > self._last_stamp:
+                self._last_stamp = stamp
+            return
+        # Ignore frozen/stale ticks during market breaks: only a newer tick reflects server clock.
+        if self._last_stamp > 0 and stamp <= self._last_stamp:
+            return
+        if stamp > self._last_stamp:
+            self._last_stamp = stamp
+        delta = stamp - now
+        offset = round(delta / 900) * 900
         # A weekend/stale quote is not evidence of a negative clock offset.
         if abs(delta - offset) <= 30 and 0 <= offset <= 14 * 3600:
-            self.mode = "ny-close" if known and offset in (7200, 10800) else f"fixed:{offset}"
-        elif known and delta < -60 and self.mode == "UTC":
-            self.mode = "ny-close"
+            self.mode = f"fixed:{offset}"
 
     def offset(self, utc_seconds):
         if self.mode == "ny-close":

@@ -1295,6 +1295,16 @@ impl PineEditorRef {
         editor.focus_pending = true;
         editor.with_code(cx, |cx, code| code.editor.set_key_focus(cx));
     }
+
+    /// Suppresses auto-focusing the code editor (used when Zoni opens Pine Editor so mobile/tablet
+    /// virtual keyboards do not pop up during automated actions).
+    pub fn suppress_keyboard(&self, cx: &mut Cx) {
+        if let Some(mut editor) = self.borrow_mut() {
+            editor.focus_pending = false;
+            cx.set_key_focus(Area::Empty);
+            cx.hide_text_ime();
+        }
+    }
 }
 
 /// A repair note in the editor's language.
