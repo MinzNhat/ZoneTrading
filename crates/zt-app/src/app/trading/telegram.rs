@@ -9,7 +9,7 @@ impl App {
     pub(super) fn handle_telegram_form(&mut self, cx: &mut Cx, action: FormAction) {
         let text = |message| self.locale.text(message);
         match action {
-            FormAction::Save([token, chat, _]) => {
+            FormAction::Save([token, chat, _], _) => {
                 self.telegram.save(cx, &token, &chat);
                 let state = match self.telegram.enabled() {
                     true => Message::TelegramOn,
@@ -49,6 +49,7 @@ impl App {
             extra: Some(text(Message::TelegramTest)),
             secret: true,
             slider: None,
+            targets: None,
         };
         let dialog = self.ui.form_dialog(cx, ids!(trade_form));
         dialog.open(cx, form, locale);

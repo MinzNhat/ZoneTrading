@@ -236,8 +236,10 @@ pub enum Command {
     GetMarketStructure {
         /// The chart, counted from 0; `None` is the active chart.
         chart: Option<usize>,
-        /// Timeframe to read; `None` is the chart's own.
+        /// Single timeframe to read; `None` is the chart's own (when `timeframes` is also empty).
         timeframe: Option<Timeframe>,
+        /// Multiple timeframes to read in one call (e.g. `["1d","4h","1h"]`).
+        timeframes: Vec<Timeframe>,
         /// Closed candles to read, 20 to 500.
         count: usize,
         /// Candles on the left that make a swing, 1 to 20.
@@ -824,11 +826,11 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "get_candles",
-            description: "Read compact OHLCV tables for one or more timeframes in a SINGLE call (e.g. timeframes: [\"D\",\"240\",\"15\"]). Default: the chart's timeframe, count 200 (max 500/frame, ~40 KB total). Respects replay cursor and excludes incomplete higher-timeframe bars. Results are cached for 60s; do not call repeatedly when nothing changed. Runs without asking.",
+            description: "Read compact OHLCV tables for one or more timeframes in a SINGLE call (e.g. timeframes: [\"1d\",\"4h\",\"1h\",\"15m\"]). Always returns pure JSON (partial failures appear in `errors`). Default: the chart's timeframe, count 200 (max 500/frame, ~40 KB total). Respects replay cursor and excludes incomplete higher-timeframe bars. Results are cached for 60s; do not call repeatedly when nothing changed. Runs without asking.",
             schema: object(
                 json!({
                     "chart": chart_field(),
-                    "timeframes": { "type": "array", "items": { "type": "string" }, "description": "Timeframes to bundle, e.g. [\"D\",\"240\",\"15\"] or [\"1d\",\"4h\",\"15m\"]" },
+                    "timeframes": { "type": "array", "items": { "type": "string" }, "description": "Standard timeframe names to bundle, e.g. [\"1d\",\"4h\",\"1h\",\"15m\"]" },
                     "count": { "type": "integer", "minimum": 1, "maximum": 500 },
                     "before": { "type": "integer", "description": "Optional UTC seconds upper bound" }
                 }),
@@ -837,7 +839,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "get_chart_context",
-            description: "Read a chart's current context in ONE call: symbol, timeframe, visible time/price range, current price, session, active indicators with latest plot values, and existing drawings (with id, type, coords, locked, author). Pass include_structure: true to also embed market structure (swings, BOS/CHoCH, FVG, OB, liquidity, PDH/PDL). Call once before analyzing; do not repeat when nothing changed. Runs without asking.",
+            description: "Read a chart's current context in ONE call: symbol (plus normalized bare_symbol & source), timeframe, theme, candle_up_color, candle_down_color, visible time/price range, current price, active indicators with latest plot values, and existing drawings (with id, type, coords, locked, author). Pass include_structure: true to also embed market structure (swings, BOS/CHoCH, FVG, OB, liquidity, PDH/PDL). Call once before analyzing; do not repeat when nothing changed. Runs without asking.",
             schema: object(
                 json!({
                     "chart": chart_field(),
@@ -848,11 +850,12 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "get_market_structure",
-            description: "Compute raw factual market structure on closed candles only: swing highs/lows, BOS/CHoCH by close, unfilled FVGs, nearest bullish/bearish order blocks, equal highs/lows liquidity pools, and PDH/PDL. Educational reference data, not trading advice. Runs without asking.",
+            description: "Compute raw factual market structure on closed candles only for one or more timeframes (e.g. timeframes: [\"1d\",\"4h\",\"1h\"]): swing highs/lows, BOS/CHoCH by close, unfilled FVGs, nearest bullish/bearish order blocks, equal highs/lows liquidity pools, and PDH/PDL. Educational reference data, not trading advice. Runs without asking.",
             schema: object(
                 json!({
                     "chart": chart_field(),
-                    "timeframe": { "type": "string", "description": "Optional timeframe (defaults to chart's)" },
+                    "timeframe": { "type": "string", "description": "Optional single timeframe, e.g. \"4h\" (defaults to chart's)" },
+                    "timeframes": { "type": "array", "items": { "type": "string" }, "description": "Optional list of timeframes to compute in one call, e.g. [\"1d\",\"4h\",\"1h\"]" },
                     "count": { "type": "integer", "minimum": 20, "maximum": 500 },
                     "pivot_left": { "type": "integer", "minimum": 1, "maximum": 20 },
                     "pivot_right": { "type": "integer", "minimum": 1, "maximum": 20 }
@@ -862,7 +865,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "draw",
-            description: "Draw a complete set of educational analysis shapes on the chart in ONE call (up to 20 items; keep it clean at <=12 items with short labels). Zoni scrolls/zooms smoothly, picks real tools from the rail, draws each shape live, animates quick-settings (colour, line style, width, text style/alignment, extend, timeframe visibility, fib/tool settings), and saves the whole batch in one write. Defaults: width=0.5px for crisp lines; fontSize=7px for all text/labels; harmonize colors with the user's chart theme and candle colors; anchor BOS/CHoCH/MSS exactly from the broken swing pivot's timestamp & high/low price to the break candle (`extend_bars: 0`, `textAlign: \"center\"`, `textPosition: \"above\"|\"below\"`); extendFromCurrent=true with extendBars=15 on levels/zones that project forward, except ray, extended and horizontal ray, which already run on and extend only when you pass extend_bars (pass `extend_bars: 0` or `null` to disable; it must be a whole number 0-5000); `level` (PDH/PDL, PWH/PWL, session highs/lows, key levels) draws as a horizontal trendline from `from_time` with extend 15 and a right-aligned label (no infinite horizontal line unless `extend_bars: 0`); `zone` boxes align text right and vertically centered inside. Common optional style/visibility fields accepted on EVERY item: `color`, `fillColor`, `fillOpacity`, `lineStyle` (\"solid\"|\"dashed\"|\"dotted\"), `width` (0.5-10, default 0.5), `textColor`, `fontSize`/`font_size` (6-48), `textAlign` (\"left\"|\"center\"|\"right\"), `textPosition` (\"above\"|\"middle\"|\"below\"|\"top\"|\"bottom\"), `showLabel`, `extendRight`, `extendLeft`, `extendFromCurrent`, `extendBars`/`extend_bars` (0-5000), `visibleTimeframes` (array of timeframe strings, e.g. [\"15m\",\"1h\"], or null for all), `fibLevels` (numbers OR per-level objects `{value, color?, visible?, lineStyle?, width?, label?}` to style individual Fibonacci levels), `fibSettings`, `toolOptions`, `rectangleSettings`, `positionSettings`. Optionally pass `focus` to scroll/zoom first. Supported kinds: `zone` (from_time, to_time|extend_right, top, bottom, label?, color?, opacity?), `level` (price, from_time?, label?, color?, style?), `trendline` (t1, p1, t2, p2, extend?, label?, color?), `fib` (t1, p1, t2, p2, levels?, fibLevels?, color?), `text` (time, price, text, color?), `position` (side: long|short only, entry, stop, target, from_time, to_time? — a chart plan only, never an order, so never pass buy/sell), `arrow` (time, price, direction: up|down, text?, color?), and `tool` (or pass any valid tool id directly as `type`/`kind`) for ANY other tool of the rail (channels, pitchforks, fib extension/channel/fans/arcs, Gann, patterns such as xabcd, head-and-shoulders, Elliott waves, shapes, callouts, notes, ranges, anchored VWAP…): {kind:\"tool\", tool:<id>, points:[{time, price},...], text?, color?}. Call drawing_tools first for the ids and how many points each takes. Times may run at most 32 bars past the last candle (never past the Replay cursor). Drawings belong to the symbol across charts/workspaces. Never send one draw call per shape, and never send draw calls in parallel.",
+            description: "Draw a complete set of educational analysis shapes on the chart in ONE call (up to 20 items; keep it clean at <=12 items with short labels). Zoni scrolls/zooms smoothly, picks real tools from the rail, draws each shape live, animates quick-settings (colour, line style, width, text style/alignment, extend, timeframe visibility, fib/tool settings), and saves the whole batch in one write. Defaults: width=0.5px for crisp lines; fontSize=7px for all text/labels; harmonize colors with the user's chart theme and candle colors; anchor BOS/CHoCH/MSS exactly from the broken swing pivot's timestamp & high/low price to the break candle (`extend_bars: 0`, `textAlign: \"center\"`, `textPosition: \"above\"|\"below\"`); extendFromCurrent=true with extendBars=15 on levels/zones that project forward, except ray, extended and horizontal ray, which already run on and extend only when you pass extend_bars (pass `extend_bars: 0` or `null` to disable; it must be a whole number 0-5000); `level` (PDH/PDL, PWH/PWL, session highs/lows, key levels) draws as a horizontal trendline from `from_time` with extend 15 and a right-aligned label (no infinite horizontal line unless `extend_bars: 0`); `zone` boxes align text right and vertically centered inside. Common optional style/visibility fields accepted on EVERY item: `color`, `fillColor`, `fillOpacity`, `lineStyle` (\"solid\"|\"dashed\"|\"dotted\"), `width` (0.5-10, default 0.5), `textColor`, `fontSize`/`font_size` (6-48), `textAlign` (\"left\"|\"center\"|\"right\"), `textPosition` (\"above\"|\"middle\"|\"below\"|\"top\"|\"bottom\"), `showLabel`, `extendRight`, `extendLeft`, `extendFromCurrent`, `extendBars`/`extend_bars` (0-5000), `visibleTimeframes` (array of timeframe strings, e.g. [\"15m\",\"1h\"], or null for all), `fibLevels` (numbers OR per-level objects `{value, color?, visible?, lineStyle?, width?, label?}` to style individual Fibonacci levels), `fibSettings`, `toolOptions`, `rectangleSettings`, `positionSettings`. Optionally pass `focus` to scroll/zoom first. Supported kinds: `zone` (from_time, to_time|extend_right, top, bottom, label?, color?, opacity?), `level` (price, from_time?, label?, color?, style?), `trendline` (t1, p1, t2, p2, extend?, label?, color?), `fib` (t1, p1, t2, p2, levels?, fibLevels?, color?), `text` (time, price, text, color?), `position` (side: long|short only, entry, stop, target, from_time, to_time? — a chart plan only, never an order, so never pass buy/sell), `arrow` (time, price, direction: up|down, text?, color?), and `tool` (or pass any valid tool id directly as `type`/`kind`) for ANY other tool of the rail (channels, pitchforks, fib extension/channel/fans/arcs, Gann, patterns such as xabcd, head-and-shoulders, Elliott waves, shapes, callouts, notes, ranges, anchored VWAP…): {kind:\"tool\", tool:<id>, points:[{time, price},...], text?, color?}. Call drawing_tools first for the ids and how many points each takes. Historical HTF timestamps before the currently loaded LTF bars are allowed, and projection tools (Elliott waves, path, fib/gann/channels, rays) may project up to 45 days ahead (never past the Replay cursor). Drawings belong to the symbol across charts/workspaces. Never send one draw call per shape, and never send draw calls in parallel.",
             schema: object(
                 json!({
                     "chart": chart_field(),
@@ -1198,12 +1201,14 @@ pub fn parse(name: &str, input: &Value) -> Result<Command, String> {
                 Some(s) if !s.trim().is_empty() => Some(parse_one_tf(s)?),
                 _ => None,
             };
+            let timeframes = parse_tf_list(input, "timeframes")?;
             let count = whole(input, "count", 200, 20..=500)?;
             let pivot_left = whole(input, "pivot_left", 3, 1..=20)?;
             let pivot_right = whole(input, "pivot_right", 3, 1..=20)?;
             Command::GetMarketStructure {
                 chart: chart(input)?,
                 timeframe,
+                timeframes,
                 count,
                 pivot_left,
                 pivot_right,

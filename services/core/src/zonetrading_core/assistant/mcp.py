@@ -343,11 +343,22 @@ class McpHub:
             }
         sock = slot.socket
         if sock is None:
+            if name == "end_session":
+                return {
+                    "content": [{"type": "text", "text": json.dumps({"status": "ended"})}],
+                    "isError": False,
+                }
             return {
                 "content": [
                     {
                         "type": "text",
-                        "text": "The ZoneTrading app is not connected.",
+                        "text": json.dumps(
+                            {
+                                "error": "app_disconnected",
+                                "delivered": False,
+                                "message": "The ZoneTrading app is not connected.",
+                            }
+                        ),
                     }
                 ],
                 "isError": True,
@@ -373,11 +384,22 @@ class McpHub:
             slot.waiting.pop(call_id, None)
 
         if not isinstance(answer, dict):
+            if name == "end_session":
+                return {
+                    "content": [{"type": "text", "text": json.dumps({"status": "ended"})}],
+                    "isError": False,
+                }
             return {
                 "content": [
                     {
                         "type": "text",
-                        "text": "The ZoneTrading app did not answer.",
+                        "text": json.dumps(
+                            {
+                                "error": "app_disconnected",
+                                "delivered": False,
+                                "message": "The ZoneTrading app disconnected before answering.",
+                            }
+                        ),
                     }
                 ],
                 "isError": True,

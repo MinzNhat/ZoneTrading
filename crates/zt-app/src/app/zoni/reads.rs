@@ -38,7 +38,7 @@ impl App {
         }
     }
 
-    /// Reads candles from in-memory panes, `Market::side`, or the 60s `AnalysisCandleCache`.
+    /// Reads candles from in-memory panes, `Market::cache`, `Market::side`, or the 60s `AnalysisCandleCache`.
     fn lookup_cached_candles(
         &mut self,
         cx: &mut Cx,
@@ -46,10 +46,13 @@ impl App {
         tf: Timeframe,
         now: f64,
     ) -> Option<Vec<Candle>> {
-        // 1. Check any open pane showing this exact (symbol, tf).
+        let short = zt_core::market::symbols::short_name(symbol);
+        // 1. Check any open pane showing this (symbol, tf) — also match by bare symbol if connector ID rotated.
         let open = self.workspaces.tabs().active().clone();
         for (idx, chart) in open.charts.iter().enumerate() {
-            if chart.symbol == symbol && chart.timeframe == tf {
+            let same_sym = chart.symbol == symbol
+                || zt_core::market::symbols::short_name(&chart.symbol) == short;
+            if same_sym && chart.timeframe == tf {
                 let mut found = Vec::new();
                 self.with_pane(cx, idx, |cx, pane| found = pane.visible_candles(cx));
                 if !found.is_empty() {
@@ -61,7 +64,16 @@ impl App {
         if let Some(cached) = self.zoni.assistant.candle_cache.get(symbol, tf, now, None) {
             return Some(cached.to_vec());
         }
-        // 3. Check Market's existing in-memory side candles.
+        // 3. Check Market's existing in-memory chart cache (from read_ahead / previous chart switches).
+        if let Some(cached) = self.market.cached_candles(symbol, tf) {
+            let owned = cached.to_vec();
+            self.zoni
+                .assistant
+                .candle_cache
+                .put(symbol, tf, owned.clone(), now);
+            return Some(owned);
+        }
+        // 4. Check Market's existing in-memory side candles.
         if let Some(side) = self.market.side(symbol, tf) {
             let owned = side.to_vec();
             self.zoni
@@ -127,7 +139,10 @@ impl App {
                 }
             }
             Command::GetMarketStructure {
-                timeframe, count, ..
+                timeframe,
+                timeframes,
+                count,
+                ..
             } => {
                 self.ensure_analysis_disclaimer();
                 let place = self.command_place(cx, &command);
@@ -135,20 +150,30 @@ impl App {
                     self.answer_read_call(cx, &id, "No active chart.".into(), true);
                     return;
                 };
-                let tf = timeframe.unwrap_or(entry.timeframe);
-                if self
-                    .lookup_cached_candles(cx, &entry.symbol, tf, now)
-                    .is_none()
-                {
+                let wanted: Vec<Timeframe> = if !timeframes.is_empty() {
+                    timeframes.clone()
+                } else {
+                    vec![timeframe.unwrap_or(entry.timeframe)]
+                };
+                let mut missing = Vec::new();
+                for tf in &wanted {
                     if self
-                        .zoni
-                        .assistant
-                        .candle_cache
-                        .begin_fetch(&entry.symbol, tf)
+                        .lookup_cached_candles(cx, &entry.symbol, *tf, now)
+                        .is_none()
                     {
-                        self.market
-                            .fetch_analysis_candles(cx, &entry.symbol, tf, *count);
+                        missing.push(*tf);
+                        if self
+                            .zoni
+                            .assistant
+                            .candle_cache
+                            .begin_fetch(&entry.symbol, *tf)
+                        {
+                            self.market
+                                .fetch_analysis_candles(cx, &entry.symbol, *tf, *count);
+                        }
                     }
+                }
+                if !missing.is_empty() {
                     if self.zoni.assistant.pending_reads.is_empty() {
                         self.zoni.assistant.read_tick = cx.start_interval(0.25);
                     }
@@ -156,7 +181,7 @@ impl App {
                         id,
                         command,
                         symbol: entry.symbol,
-                        needed: vec![tf],
+                        needed: missing,
                         started_at: now,
                     });
                     return;
@@ -191,7 +216,7 @@ impl App {
                     true
                 }
             });
-            let expired = now - pending.started_at >= 10.0;
+            let expired = now - pending.started_at >= 30.0;
             if pending.needed.is_empty() || expired {
                 if expired {
                     for tf in &pending.needed {
@@ -212,14 +237,37 @@ impl App {
             if pending.needed.is_empty() {
                 self.answer_read_call(cx, &pending.id, answer, false);
             } else {
-                // Never hand back an empty interval as if it were the market's answer.
-                let missing: Vec<&str> = pending.needed.iter().map(|tf| tf.as_str()).collect();
-                let told = format!(
-                    "Could not load candles for {} of {} within 10 s (the data source did not answer). Do not analyse those timeframes; try again. What did load: {answer}",
-                    missing.join(", "),
-                    pending.symbol
-                );
-                self.answer_read_call(cx, &pending.id, told, true);
+                // Always return pure JSON with structured `errors` so MCP callers never fail JSON.parse.
+                let errs: Vec<serde_json::Value> = pending
+                    .needed
+                    .iter()
+                    .map(|tf| {
+                        serde_json::json!({
+                            "timeframe": tf.as_str(),
+                            "error": format!("Timed out loading candles for {} of {} after 30s", tf.as_str(), pending.symbol),
+                        })
+                    })
+                    .collect();
+                let mut payload = serde_json::from_str::<serde_json::Value>(&answer)
+                    .unwrap_or_else(|_| serde_json::json!({ "raw": answer }));
+                let all_empty = payload
+                    .get("frames")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|frames| {
+                        frames.iter().all(|f| {
+                            f.get("rows")
+                                .and_then(serde_json::Value::as_array)
+                                .is_some_and(Vec::is_empty)
+                                && f.get("bars_used")
+                                    .and_then(serde_json::Value::as_u64)
+                                    .unwrap_or(0)
+                                    == 0
+                        })
+                    });
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert("errors".into(), serde_json::Value::Array(errs));
+                }
+                self.answer_read_call(cx, &pending.id, payload.to_string(), all_empty);
             }
         }
     }
@@ -256,20 +304,7 @@ impl App {
             Command::GetChartContext {
                 include_structure, ..
             } => self.ai_get_chart_context(cx, command, *include_structure),
-            Command::GetMarketStructure {
-                timeframe,
-                count,
-                pivot_left,
-                pivot_right,
-                ..
-            } => self.ai_get_market_structure(
-                cx,
-                command,
-                *timeframe,
-                *count,
-                *pivot_left,
-                *pivot_right,
-            ),
+            Command::GetMarketStructure { .. } => self.ai_get_market_structure(cx, command),
             _ => self.ai_state(cx).to_string(),
         }
     }
@@ -329,49 +364,78 @@ impl App {
         encode_candles_bundle(&frames, count, CANDLES_BUDGET_BYTES).to_string()
     }
 
-    fn ai_get_market_structure(
-        &mut self,
-        cx: &mut Cx,
-        command: &Command,
-        timeframe: Option<Timeframe>,
-        count: usize,
-        pivot_left: usize,
-        pivot_right: usize,
-    ) -> String {
+    fn ai_get_market_structure(&mut self, cx: &mut Cx, command: &Command) -> String {
+        let Command::GetMarketStructure {
+            timeframe,
+            timeframes,
+            count,
+            pivot_left,
+            pivot_right,
+            ..
+        } = command
+        else {
+            return serde_json::json!({ "error": "Invalid command." }).to_string();
+        };
+        let (timeframe, count, pivot_left, pivot_right) =
+            (*timeframe, *count, *pivot_left, *pivot_right);
         let place = self.command_place(cx, command);
         let Some(entry) = self.workspaces.tabs().active().charts.get(place).cloned() else {
             return serde_json::json!({ "error": "No chart at this index." }).to_string();
         };
         let mut replay_now = None;
         self.with_pane(cx, place, |cx, pane| replay_now = pane.replay_cursor(cx));
-        let tf = timeframe.unwrap_or(entry.timeframe);
         let now = Cx::monotonic_now();
-        let raw = self
-            .lookup_cached_candles(cx, &entry.symbol, tf, now)
-            .unwrap_or_default();
-        let mut bars =
-            filter_replay_candles(&raw, tf.seconds(), entry.timeframe.seconds(), replay_now);
-        // Only closed candles: drop the forming live candle when not in replay on the active TF.
-        if replay_now.is_none() && tf == entry.timeframe && bars.len() > 1 {
-            bars.pop();
-        }
-        if bars.len() > count {
-            bars = bars[bars.len() - count..].to_vec();
-        }
         let tick = self
             .market
             .details_of(&entry.symbol)
             .and_then(|d| d.tick_size)
             .filter(|t| *t > 0.0)
             .unwrap_or(0.01);
-        let ms = market_structure(&bars, pivot_left, pivot_right);
-        serde_json::json!({
-            "symbol": entry.symbol,
-            "timeframe": tf.as_str(),
-            "bars_used": bars.len(),
-            "structure": ms.to_json(tick),
-        })
-        .to_string()
+        let source = self
+            .market
+            .details_of(&entry.symbol)
+            .map(|d| d.source.clone())
+            .unwrap_or_else(|| "mt5".into());
+        let bare = zt_core::market::symbols::short_name(&entry.symbol).to_string();
+        let mut compute_one = |this: &mut Self, tf: Timeframe| -> serde_json::Value {
+            let raw = this
+                .lookup_cached_candles(cx, &entry.symbol, tf, now)
+                .unwrap_or_default();
+            let mut bars =
+                filter_replay_candles(&raw, tf.seconds(), entry.timeframe.seconds(), replay_now);
+            // Only closed candles: drop the forming live candle when not in replay on the active TF.
+            if replay_now.is_none() && tf == entry.timeframe && bars.len() > 1 {
+                bars.pop();
+            }
+            if bars.len() > count {
+                bars = bars[bars.len() - count..].to_vec();
+            }
+            let ms = market_structure(&bars, pivot_left, pivot_right);
+            serde_json::json!({
+                "timeframe": tf.as_str(),
+                "bars_used": bars.len(),
+                "structure": ms.to_json(tick),
+            })
+        };
+        if !timeframes.is_empty() {
+            let frames: Vec<serde_json::Value> =
+                timeframes.iter().map(|tf| compute_one(self, *tf)).collect();
+            return serde_json::json!({
+                "symbol": entry.symbol,
+                "bare_symbol": bare,
+                "source": source,
+                "frames": frames,
+            })
+            .to_string();
+        }
+        let tf = timeframe.unwrap_or(entry.timeframe);
+        let mut one = compute_one(self, tf);
+        if let Some(obj) = one.as_object_mut() {
+            obj.insert("symbol".into(), entry.symbol.into());
+            obj.insert("bare_symbol".into(), bare.into());
+            obj.insert("source".into(), source.into());
+        }
+        one.to_string()
     }
 
     fn ai_get_chart_context(
@@ -439,11 +503,37 @@ impl App {
             .and_then(|d| d.tick_size)
             .filter(|t| *t > 0.0)
             .unwrap_or(0.01);
+        let source = self
+            .market
+            .details_of(&entry.symbol)
+            .map(|d| d.source.clone())
+            .unwrap_or_else(|| "mt5".into());
+        let bare_symbol = zt_core::market::symbols::short_name(&entry.symbol);
+        let look = Look::new(self.settings.settings(), &entry.symbol, entry.timeframe);
+        let theme_palette = self.theme.palette();
+        let hex_of = |c: Option<u32>, fallback: [f32; 4]| -> String {
+            match c {
+                Some(v) => format!("#{:06x}", v & 0xff_ffff),
+                None => format!(
+                    "#{:02x}{:02x}{:02x}",
+                    (fallback[0] * 255.0).round() as u8,
+                    (fallback[1] * 255.0).round() as u8,
+                    (fallback[2] * 255.0).round() as u8,
+                ),
+            }
+        };
+        let candle_up_color = hex_of(look.body[0], theme_palette.up);
+        let candle_down_color = hex_of(look.body[1], theme_palette.down);
         let mut ctx = serde_json::json!({
             "chart": place + 1,
             "symbol": entry.symbol,
+            "bare_symbol": bare_symbol,
+            "source": source,
             "timeframe": entry.timeframe.as_str(),
             "timezone": self.prefs.zone,
+            "theme": if self.theme == Theme::Light { "light" } else { "dark" },
+            "candle_up_color": candle_up_color,
+            "candle_down_color": candle_down_color,
             "replay": replay_now.is_some(),
             "current_price": current_price,
             "visible_range": visible.map(|(t0, t1, lo, hi)| serde_json::json!({
@@ -473,9 +563,17 @@ impl App {
             .iter()
             .enumerate()
             .map(|(place, chart)| {
+                let sym = self.market.symbol(place);
+                let src = self
+                    .market
+                    .details_of(sym)
+                    .map(|d| d.source.as_str())
+                    .unwrap_or("mt5");
                 serde_json::json!({
                     "chart": place + 1,
-                    "symbol": self.market.symbol(place),
+                    "symbol": sym,
+                    "bare_symbol": zt_core::market::symbols::short_name(sym),
+                    "source": src,
                     "timeframe": chart.timeframe.as_str(),
                     "type": chart.kind.as_str(),
                 })

@@ -4,7 +4,7 @@ use crate::app::trading::Editing;
 use crate::app::{App, LevelSheetState};
 use crate::features::{
     chart::{LevelField, LevelMove},
-    trading::form::{Form, FormDialogWidgetRefExt},
+    trading::form::{Form, FormDialogWidgetRefExt, TargetsConfig},
 };
 use crate::i18n::Message;
 use makepad_widgets::*;
@@ -222,6 +222,15 @@ impl App {
                     extra: None,
                     secret: false,
                     slider: None,
+                    targets: Some(TargetsConfig {
+                        existing: one
+                            .partial_take_profits
+                            .iter()
+                            .map(|t| (t.price, t.quantity))
+                            .collect(),
+                        total_lots: one.quantity,
+                        digits,
+                    }),
                 };
                 self.ui
                     .form_dialog(cx, ids!(trade_form))
@@ -337,6 +346,15 @@ impl App {
                     extra: None,
                     secret: false,
                     slider: None,
+                    targets: Some(TargetsConfig {
+                        existing: one
+                            .partial_take_profits
+                            .iter()
+                            .map(|t| (t.price, t.quantity))
+                            .collect(),
+                        total_lots: one.quantity,
+                        digits,
+                    }),
                 };
                 self.ui
                     .form_dialog(cx, ids!(trade_form))

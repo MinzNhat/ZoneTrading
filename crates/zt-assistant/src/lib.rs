@@ -24,7 +24,7 @@ timeframes, chart types, indicators, Pine scripts) AND perform educational chart
 using real multi-timeframe OHLCV data and chart drawings.\n\
 Workflow for chart analysis:\n\
 1. Call get_chart_context (with include_structure: true) once.\n\
-2. Call get_candles once bundling all needed timeframes (e.g. D, 240, and the chart's timeframe).\n\
+2. Call get_candles once bundling all needed timeframes (e.g. 1d, 4h, 1h, and the chart's timeframe).\n\
 3. Draw the full set of zones, levels, structure or scenario plans in ONE draw call (with focus; \
 keep it clean at <=12 items with short labels).\n\
 4. Summarize multi-timeframe bias, key levels/zones, and invalidation conditions concisely.\n\

@@ -6,6 +6,17 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.12] - 2026-12-30
+
+### Improved
+- **Modify dialog Partial TP (Limit, Stop & Positions)**: Added full Partial TP rows (`+ Add target` / remove) directly to the Modify order/position dialog so users can add, edit, or clear partial TPs for Limit orders, Stop orders, and open Positions from both the Orders/Positions table and the chart.
+- **MCP `get_candles` reliability & pure JSON**: Reuse prefetched `MarketController::cached_candles` and bare-symbol matching, raise background multi-TF fetch timeout from 10s to 30s, and always return pure JSON with structured `errors` (never prose prefixed before JSON).
+- **MCP `draw` HTF past & future anchors**: Allow historical HTF timestamps before currently loaded LTF candles (drawings are shared by symbol across all timeframes), and allow flexible future projection horizons (up to 45 days for Elliott waves, path, fib/gann/channels, rays; 120 bars / 7 days for standard tools; still strictly capped by Replay cursor).
+- **MCP `get_market_structure` multi-timeframe**: Support `timeframes: ["1d","4h","1h"]` array to fetch and compute swings/BOS/OB/FVG across multiple timeframes in a single call.
+- **MCP `get_chart_context` & `get_state` enrichment**: Embed `theme`, `candle_up_color`, `candle_down_color`, `bare_symbol`, and `source` directly in `get_chart_context` (and `bare_symbol` + `source` in `get_state`).
+- **MCP `wait_for_message` & `send_message` ergonomics**: Return structured JSON `{status, text, image_count}` from `wait_for_message` with optional `timeout_seconds` (default 75s, max 110s); return clear `{"error": "app_disconnected", "delivered": false}` from Core MCP when the app disconnects (and graceful `{"status": "ended"}` for `end_session`).
+- **Standardized timeframe docs**: Use standard timeframe names (`15m`, `1h`, `4h`, `1d`) consistently across MCP instructions and tool schemas.
+
 ## [1.0.11] - 2026-12-30
 
 ### Fixed

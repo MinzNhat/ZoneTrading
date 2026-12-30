@@ -37,7 +37,52 @@ pub const DEFAULT_ZONI_FONT_SIZE: f64 = 7.0;
 /// Default "Extend from current bar" offset for Zoni drawings that support it.
 pub const DEFAULT_ZONI_EXTEND_BARS: u32 = 15;
 /// Maximum future bars beyond the newest candle that Zoni may anchor to.
-pub const MAX_FUTURE_BARS: i64 = 32;
+/// Maximum bars beyond the last candle a standard drawing anchor may project when not in Replay.
+pub const MAX_FUTURE_BARS: i64 = 120;
+/// Minimum future time horizon (seconds) for standard drawings (7 days) so HTF drawings work on LTF charts.
+pub const MAX_FUTURE_SECS_STANDARD: f64 = 7.0 * 86_400.0;
+/// Future time horizon (seconds) for projection tools (Elliott waves, path, fib/gann/channels, rays): 45 days.
+pub const MAX_FUTURE_SECS_PROJECTION: f64 = 45.0 * 86_400.0;
+
+/// Latest allowed anchor timestamp: strictly `replay_now` during Replay, otherwise flexible enough
+/// for HTF projections even when the open chart is on a lower timeframe.
+pub fn max_future_time(last_t: f64, bar: f64, replay_now: Option<i64>, is_projection: bool) -> f64 {
+    match replay_now {
+        Some(r) => r as f64,
+        None => {
+            let min_secs = if is_projection {
+                MAX_FUTURE_SECS_PROJECTION
+            } else {
+                MAX_FUTURE_SECS_STANDARD
+            };
+            last_t + (bar * MAX_FUTURE_BARS as f64).max(min_secs)
+        }
+    }
+}
+
+/// Whether `tool` is a forward-projecting analysis tool (Elliott waves, path, patterns, fibs, rays, channels).
+pub fn is_projection_tool(tool: &str) -> bool {
+    tool.starts_with("elliott")
+        || tool.starts_with("fib")
+        || tool.starts_with("gann")
+        || tool.starts_with("pitchfork")
+        || matches!(
+            tool,
+            "path"
+                | "ray"
+                | "extended"
+                | "horizontal-ray"
+                | "trendline"
+                | "parallel-channel"
+                | "regression-trend"
+                | "xabcd"
+                | "cypher"
+                | "head-and-shoulders"
+                | "abcd"
+                | "triangle"
+                | "three-drives"
+        )
+}
 
 /// Returns `true` if `drawing` was created by Zoni AI.
 pub fn is_zoni_drawing(drawing: &Drawing) -> bool {
