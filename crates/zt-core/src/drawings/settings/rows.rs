@@ -63,6 +63,19 @@ pub(super) fn rows_of(drawing: &Drawing, list: &[&'static str]) -> Vec<Row> {
             };
             let path = path.replace('@', "toolOptions/");
             match &value {
+                Value::Array(steps) if path == "positionSettings/targets" => {
+                    for (at, step) in steps.iter().enumerate() {
+                        push_position_level_rows(
+                            &mut rows,
+                            heading.take(),
+                            "partialTarget",
+                            Some(at + 1),
+                            &format!("{path}/{at}"),
+                            step,
+                            true,
+                        );
+                    }
+                }
                 Value::Array(steps) if name != "angles" || steps.len() > 1 => {
                     for (at, step) in steps.iter().enumerate() {
                         rows.push(Row {
@@ -73,6 +86,17 @@ pub(super) fn rows_of(drawing: &Drawing, list: &[&'static str]) -> Vec<Row> {
                             parts: rung(&format!("{path}/{at}"), step),
                         });
                     }
+                }
+                Value::Object(_) if path == "positionSettings/beTarget" => {
+                    push_position_level_rows(
+                        &mut rows,
+                        heading.take(),
+                        "beTarget",
+                        None,
+                        &path,
+                        &value,
+                        false,
+                    );
                 }
                 Value::Object(group) => {
                     let keys = ["enabled", "color", "opacity", "width", "style"];
@@ -97,6 +121,94 @@ pub(super) fn rows_of(drawing: &Drawing, list: &[&'static str]) -> Vec<Row> {
     rows
 }
 
+/// Emits the editable rows for one Position extra level (`beTarget` or `targets/{i}`):
+/// 1) Main row: enabled switch, price, optional % volume, line color (deletable for targets)
+/// 2) Line style row: line width, line style, text color
+/// 3) Label row: label text, horizontal text position
+fn push_position_level_rows(
+    rows: &mut Vec<Row>,
+    heading: Option<&'static str>,
+    name: &'static str,
+    index: Option<usize>,
+    base_path: &str,
+    raw: &Value,
+    has_percent: bool,
+) {
+    let get = |k: &str, fallback: Value| raw.get(k).cloned().unwrap_or(fallback);
+    let mut main_parts = Vec::new();
+    for (k, val) in [
+        ("enabled", get("enabled", Value::Bool(true))),
+        ("price", get("price", Value::from(0.0))),
+    ] {
+        if let Some(p) = part(&format!("{base_path}/{k}"), &val) {
+            main_parts.push(p);
+        }
+    }
+    if has_percent {
+        let pct_val = get("percent", Value::from(30.0));
+        if let Some(p) = part(&format!("{base_path}/percent"), &pct_val) {
+            main_parts.push(p);
+        }
+    }
+    let col_val = get(
+        "color",
+        Value::String(if has_percent { "#00bcd4" } else { "#f59e0b" }.into()),
+    );
+    if let Some(p) = part(&format!("{base_path}/color"), &col_val) {
+        main_parts.push(p);
+    }
+    rows.push(Row {
+        heading,
+        name,
+        index,
+        title: None,
+        parts: main_parts,
+    });
+
+    let mut line_parts = Vec::new();
+    for (k, val) in [
+        ("width", get("width", Value::from(0.5))),
+        ("style", get("style", Value::String("solid".into()))),
+        ("textColor", get("textColor", col_val)),
+    ] {
+        if let Some(p) = part(&format!("{base_path}/{k}"), &val) {
+            line_parts.push(p);
+        }
+    }
+    rows.push(Row {
+        heading: None,
+        name: "levelLine",
+        index: None,
+        title: None,
+        parts: line_parts,
+    });
+
+    let mut text_parts = Vec::new();
+    let default_lbl = match index {
+        Some(n) => format!("TP{n}"),
+        None => "BE".to_string(),
+    };
+    for (k, val) in [
+        ("label", get("label", Value::String(default_lbl))),
+        ("fontSize", get("fontSize", Value::from(7.0))),
+        (
+            "textPosition",
+            get("textPosition", Value::String("right".into())),
+        ),
+    ] {
+        if let Some(p) = part(&format!("{base_path}/{k}"), &val) {
+            text_parts.push(p);
+        }
+    }
+    rows.push(Row {
+        heading: None,
+        name: "levelText",
+        index: None,
+        title: None,
+        parts: text_parts,
+    });
+}
+
 /// A level: whether it shows, its ratio and its colour.
 fn rung(path: &str, step: &Value) -> Vec<Part> {
     let on = step.get("enabled").cloned().unwrap_or(Value::Bool(true));
@@ -117,7 +229,11 @@ fn part(path: &str, value: &Value) -> Option<Part> {
         Value::Bool(on) => Held::Switch(*on),
         Value::Number(one) => {
             let percent = is_part(path);
-            let scale = if percent { 100.0 } else { 1.0 };
+            let scale = if percent && key != "percent" {
+                100.0
+            } else {
+                1.0
+            };
             let (least, most) = limits(key);
             Held::Number {
                 value: one.as_f64()? * scale,
@@ -140,13 +256,14 @@ fn part(path: &str, value: &Value) -> Option<Part> {
     Some(Part { path, held })
 }
 
-/// Stored from zero to one and typed in percent.
+/// Stored from zero to one and typed in percent (or stored directly as `1..=100` for `percent`).
 pub(super) fn is_part(path: &str) -> bool {
     let typed = [
         "toolOptions/backgroundOpacity",
         "toolOptions/bandFillOpacity",
     ];
-    path.to_lowercase().ends_with("opacity") && !typed.contains(&path)
+    let key = path.rsplit('/').next().unwrap_or(path);
+    key == "percent" || (path.to_lowercase().ends_with("opacity") && !typed.contains(&path))
 }
 
 pub(super) fn limits(key: &str) -> (f64, f64) {
@@ -166,6 +283,7 @@ pub(super) fn limits(key: &str) -> (f64, f64) {
         "extendBars" => (0.0, 5_000.0),
         "value" => (-100.0, 1_000.0),
         "riskPct" => (0.0, 100.0),
+        "percent" => (1.0, 100.0),
         _ if key.to_lowercase().ends_with("opacity") => (0.0, 100.0),
         _ => (f64::MIN, f64::MAX),
     }
@@ -182,6 +300,7 @@ fn choices(path: &str, now: &str) -> Option<&'static [&'static str]> {
             &["solid", "dashed", "dotted", "dash-dot"]
         }
         "textPosition" if on_arrow => &["head", "tail"],
+        "textPosition" if path.starts_with("positionSettings") => &["left", "center", "right"],
         "textPosition" if path.starts_with("tool") => &["top", "middle", "bottom"],
         "textPosition" => &["above", "middle", "below"],
         "textAlign" | "textHAlign" | "horizontalAnchor" => &["left", "center", "right"],

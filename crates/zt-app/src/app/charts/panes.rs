@@ -170,7 +170,7 @@ impl App {
                 self.panels.trade_open = true;
                 self.refresh_replay(cx);
             }
-            PaneAction::PositionLimit(buy, entry, stop, target) => {
+            PaneAction::PositionLimit(buy, entry, stop, target, partial_tps, _be_price) => {
                 self.activate(cx, place);
                 let quote = self.quote(cx).0;
                 let kind = match (entry.parse::<f64>().ok(), quote) {
@@ -193,7 +193,7 @@ impl App {
                     _ => TicketKind::Limit,
                 };
                 let ticket = self.ui.trade_ticket(cx, ids!(trade_ticket));
-                ticket.prefill_bracket(cx, buy, kind, &entry, &stop, &target);
+                ticket.prefill_bracket(cx, buy, kind, &entry, &stop, &target, &partial_tps);
                 self.panels.trade_open = true;
                 self.refresh_trading(cx);
                 self.refresh_replay(cx);

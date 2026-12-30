@@ -4,7 +4,7 @@ use super::{
     geometry::{pt, Pt},
     number,
     plane::{Anchor, Plane},
-    position,
+    position, position_levels,
     shape::{anchor_of, path_of, Grip, PriceKey, TimeKey},
     Drawing, Kind,
 };
@@ -77,6 +77,8 @@ pub fn shift(drawing: &Drawing, plane: &Plane<'_>, by: (f64, f64)) -> Option<Dra
                     next.set_number(key, lowered(plane, price, by.1));
                 }
             }
+            let delta = lowered(plane, 0.0, by.1);
+            position_levels::shift_levels(&mut next, delta);
             return Some(next);
         }
         _ => {}
@@ -198,6 +200,12 @@ pub fn drag(
     match (drawing.kind(), key, beyond) {
         (Kind::Position, PriceKey::Stop, _) => position::move_stop(&mut next, at.price),
         (Kind::Position, PriceKey::Target, _) => position::move_target(&mut next, at.price),
+        (Kind::Position, PriceKey::BreakEven, _) => {
+            position_levels::move_be_target(&mut next, at.price);
+        }
+        (Kind::Position, PriceKey::PartialTarget(index), _) => {
+            position_levels::move_partial_target(&mut next, index, at.price);
+        }
         (Kind::Position, ..) => position::move_entry(&mut next, at.price),
         (Kind::Trendline, key, Some(end)) => {
             next.set_number(key.as_str(), turned(drawing, plane, end, to)?);

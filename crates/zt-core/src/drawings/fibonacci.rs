@@ -227,7 +227,7 @@ impl<'a> Fib<'a> {
         };
         let common_style = style(self.drawing.word(&key("fillStyle")));
         let common_fill = self.drawing.within(&key("fillOpacity"), 0.08, 0.0, 1.0);
-        let size = self.drawing.within(&key("fontSize"), 10.0, 6.0, 48.0);
+        let size = self.drawing.within(&key("fontSize"), 8.0, 6.0, 48.0);
         let shown = |one: &Value, name: &str| one.get(name) != Some(&Value::Bool(false));
         let number = |one: &Value, name: &str| one.get(name).and_then(Value::as_f64);
         let colour = |one: &Value, name: &str| read_colour(one.get(name)?.as_str()?);

@@ -3,8 +3,8 @@
 use super::{
     faded,
     geometry::{pt, Zone},
-    read_colour,
-    shape::{Align, Builder, Grip, Pen, PriceKey, TimeKey, WHITE},
+    position_levels, read_colour,
+    shape::{Align, Builder, Grip, Label, Pen, PriceKey, TimeKey, WHITE},
     Colour, Dash, Drawing,
 };
 use crate::market::Candle;
@@ -131,9 +131,10 @@ pub fn settle(drawing: &mut Drawing) {
         let target = entry + sign * (entry - stop).abs() * ratio;
         drawing.set_number("targetPrice", target);
     }
+    position_levels::settle_levels(drawing);
 }
 
-/// Moves the entry, and stop and target with it.
+/// Moves the entry, and stop, target, and extra levels with it.
 pub fn move_entry(drawing: &mut Drawing, price: f64) {
     let moved = price - drawing.number("price").unwrap_or(price);
     for key in ["stopPrice", "targetPrice"] {
@@ -142,6 +143,7 @@ pub fn move_entry(drawing: &mut Drawing, price: f64) {
         }
     }
     drawing.set_number("price", price);
+    position_levels::shift_levels(drawing, moved);
     settle(drawing);
 }
 
@@ -396,7 +398,18 @@ pub fn draw(b: &mut Builder<'_, '_>) -> Option<()> {
         Some("all" | "always") => true,
         _ => b.looks.chosen,
     };
-    if tagged && b.drawing.flag("showPositionPrices", true) {
+    let show_prices = tagged && b.drawing.flag("showPositionPrices", true);
+    let hits = position_levels::level_hits(b.drawing, b.plane.candles);
+    position_levels::draw_levels(
+        b,
+        left,
+        right,
+        entry,
+        (entry - stop).abs(),
+        &hits,
+        show_prices,
+    );
+    if show_prices {
         b.tag(entry, b.drawing.ink());
         b.tag(stop, loss);
         b.tag(target, profit);
@@ -501,7 +514,7 @@ fn tags(
     if let Some((price, _)) = went.last.filter(|_| full && cash && flag("showPnl", true)) {
         centre += &format!("\nP&L {}", money(plan.result(drawing, price)));
     }
-    let size = drawing.within(&setting("fontSize"), 11.0, 6.0, 48.0);
+    let size = drawing.within(&setting("fontSize"), 8.0, 6.0, 48.0);
     let [y, to_stop, to_target] = levels;
     let beyond = |level: f64| match level < y {
         true => (level - 5.0, Align::End),
@@ -519,11 +532,33 @@ fn tags(
         (centre, entry_plate, drawing.ink()),
         (stop, beyond(to_stop), colours[0]),
     ];
+    let text_pos = drawing
+        .word(&setting("textPosition"))
+        .filter(|s| matches!(*s, "left" | "center" | "right"))
+        .unwrap_or("center");
+    let custom_text_colour = drawing.colour(&setting("textColor"));
     for (text, (raw_y, align), colour) in plates {
         let half =
             (b.measure)(text.split('\n').next().unwrap_or_default(), size, false) * 0.5 + 9.0;
-        let Some(x) = label_x(span, width, half, from_pine) else {
-            continue;
+        let (x, h_align) = match text_pos {
+            "left" => {
+                if span.1 < 0.0 || span.0 > width {
+                    continue;
+                }
+                (span.0.max(4.0) + 4.0, Align::Start)
+            }
+            "right" => {
+                if span.1 < 0.0 || span.0 > width {
+                    continue;
+                }
+                (span.1.min(width - 4.0) - 4.0, Align::End)
+            }
+            _ => {
+                let Some(cx) = label_x(span, width, half, from_pine) else {
+                    continue;
+                };
+                (cx, Align::Middle)
+            }
         };
         let y = if height > 28.0 {
             raw_y.clamp(12.0, height - 12.0)
@@ -531,7 +566,19 @@ fn tags(
             raw_y
         };
         let card = faded(colour, 0.90);
-        b.plate(&text, pt(x, y), (Align::Middle, align), size, card);
+        if let Some(ink) = custom_text_colour {
+            b.label(Label {
+                text: &text,
+                at: pt(x, y),
+                align: (h_align, align),
+                size,
+                bold: false,
+                colour: ink,
+                card: Some(card),
+            });
+        } else {
+            b.plate(&text, pt(x, y), (h_align, align), size, card);
+        }
     }
 }
 
@@ -612,5 +659,108 @@ mod tests {
         assert_eq!(label_x((-40.0, 20.0), 800.0, 60.0, true), Some(-10.0));
         // Manual position still clamps while its box is horizontally visible.
         assert_eq!(label_x((-40.0, 20.0), 800.0, 60.0, false), Some(60.0));
+    }
+
+    #[test]
+    fn partial_targets_and_be_level_shift_clamp_and_detect_hits() {
+        let mut one = long();
+        one.set_in(
+            "positionSettings",
+            "beTarget",
+            json!({
+                "enabled": true,
+                "price": 115.0,
+                "label": "BE",
+                "color": "#f59e0b",
+                "width": 1.5,
+                "style": "dashed",
+                "textColor": "#f59e0b",
+                "textPosition": "right",
+            }),
+        );
+        one.set_in(
+            "positionSettings",
+            "targets",
+            json!([
+                {
+                    "enabled": true,
+                    "price": 120.0,
+                    "percent": 40.0,
+                    "label": "TP1",
+                    "color": "#00bcd4",
+                    "width": 1.0,
+                    "style": "solid",
+                    "textColor": "#00bcd4",
+                    "textPosition": "right",
+                },
+                {
+                    "enabled": true,
+                    "price": 130.0,
+                    "percent": 30.0,
+                    "label": "TP2",
+                    "color": "#22c55e",
+                    "width": 1.0,
+                    "style": "solid",
+                    "textColor": "#22c55e",
+                    "textPosition": "left",
+                }
+            ]),
+        );
+
+        let be = position_levels::be_target(&one).unwrap();
+        assert!(be.enabled && (be.price - 115.0).abs() < 1e-9);
+        let tps = position_levels::targets(&one);
+        assert_eq!(tps.len(), 2);
+        assert_eq!(tps[0].percent, Some(40.0));
+        assert_eq!(tps[1].text_position, "left");
+
+        // Moving entry shifts BE and TP1/TP2 along with it.
+        move_entry(&mut one, 110.0);
+        assert!((position_levels::be_target(&one).unwrap().price - 125.0).abs() < 1e-9);
+        assert!((position_levels::targets(&one)[0].price - 130.0).abs() < 1e-9);
+
+        // Moving a partial target below entry clamps it to the profit side.
+        position_levels::move_partial_target(&mut one, 0, 90.0);
+        assert!(position_levels::targets(&one)[0].price > 110.0);
+
+        // Hit detection marks BE and TP1 when candles touch them after entry fills.
+        let mut two = long();
+        two.set_in(
+            "positionSettings",
+            "beTarget",
+            json!({ "enabled": true, "price": 115.0 }),
+        );
+        two.set_in(
+            "positionSettings",
+            "targets",
+            json!([
+                { "enabled": true, "price": 122.0, "percent": 50.0 },
+                { "enabled": true, "price": 135.0, "percent": 25.0 }
+            ]),
+        );
+        let mut bars = candles();
+        bars[3].high = 125.0;
+        let hits = position_levels::level_hits(&two, &bars);
+        assert!(hits.be_hit);
+        assert_eq!(hits.targets_hit, vec![true, false]);
+
+        // Narrow box truncation keeps level labels strictly inside the box width.
+        let parts = vec![
+            "TP1".to_string(),
+            "30%".to_string(),
+            "0.5R".to_string(),
+            "3539.61".to_string(),
+        ];
+        // Assume ~6px per character.
+        let measure = |s: &str| s.chars().count() as f64 * 6.0;
+        let full = position_levels::fit_level_label(&parts, 200.0, measure).unwrap();
+        assert_eq!(full, "TP1 · 30% · 0.5R · 3539.61");
+        let mid = position_levels::fit_level_label(&parts, 60.0, measure).unwrap();
+        assert_eq!(mid, "TP1 · 30%");
+        let tight = position_levels::fit_level_label(&parts, 20.0, measure).unwrap();
+        assert_eq!(tight, "TP1");
+        let tiny = position_levels::fit_level_label(&parts, 12.0, measure).unwrap();
+        assert!(tiny.ends_with('…'));
+        assert!(position_levels::fit_level_label(&parts, 4.0, measure).is_none());
     }
 }

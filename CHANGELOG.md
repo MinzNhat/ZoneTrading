@@ -6,6 +6,17 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.14] - 2026-12-31
+
+### Added
+- **Multi-target Partial TP (`TP1`, `TP2`, up to 4 levels) & Break-Even (`BE`) levels on Long/Short Position drawings**: Each level supports an enabled toggle, draggable chart handle, `% vol` allocation (for Partial TPs), line color, line width (default `0.5px`), line style (default `solid`), label text, text color, font size (default `7px`), horizontal text position (`left` / `center` / `right`), automatic candle hit-check (`✓`), and strict box-width truncation so labels never overflow narrow boxes.
+- **Expanded Position Settings & Limit/Stop Order Handoff**: Added a dedicated `Levels` tab (with `+ Add level` and delete buttons), exposed `Target line` / `Stop line` styling and `Text` options (`textColor`, `textPosition`, level label toggles) in EN + VI, and upgraded the Position `Limit / Đặt lệnh` button to auto-populate Partial TP rows on the Order Ticket according to each target's configured `% vol`.
+- **Full MCP & Zoni Live Animation for Position Levels**: Extended MCP `draw` and `update_drawing` for `position` items with `targets` / `partial_tps`, `be_target`, `profitColor`, `lossColor`, `textColor`, `textPosition`, and per-level styling/font size (`7px` default), animated smoothly by Zoni's `DragLevels` cursor phase (`DragBody -> DragTp -> DragSl -> DragLevels`).
+
+### Fixed
+- **Guest Demo (Paper) Trading on Self-Hosted Core**: Automatically enable local `DevicePaper` for guest sessions (`owner.is_empty()`) so guests can place demo orders out of the box even when signed-in users trade through Core.
+- **Standardized 8px Default Text Size**: Set default drawing text size to `8px` across drawing tools, quick settings bar, and MCP (with `7px` specifically for Position BE/TP level lines), while preserving any previously saved per-tool user styles.
+
 ## [1.0.13] - 2026-12-30
 
 ### Fixed

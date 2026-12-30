@@ -30,6 +30,8 @@ const PLAN: &str = "positionSettings/showFills positionSettings/fillStyle \
     profit:profitColor+positionSettings/profitOpacity \
     loss:lossColor+positionSettings/lossOpacity \
     border:positionSettings/showBorders+positionSettings/borderOpacity positionSettings/showProgressFill \
+    targetLine:positionSettings/targetLine/visible+positionSettings/targetLine/color+positionSettings/targetLine/width+positionSettings/targetLine/style \
+    stopLine:positionSettings/stopLine/visible+positionSettings/stopLine/color+positionSettings/stopLine/width+positionSettings/stopLine/style \
     extendFromCurrent \
     #priceLine priceLine:showPositionPriceLine+positionPriceLineColor+positionPriceLineStyle \
     #stats positionSettings/statsVisibility positionSettings/statsFormat \
@@ -194,6 +196,9 @@ pub(super) fn levels(drawing: &Drawing) -> &'static str {
         | Kind::FibWedge => "@levels",
         Kind::GannBox | Kind::FibSpeedFan => "#priceLevels @priceLevels #timeLevels @timeLevels",
         Kind::GannFan => "@angles",
+        Kind::Position => {
+            "#beTarget positionSettings/beTarget #partialTargets positionSettings/targets"
+        }
         _ => "",
     }
 }
@@ -234,6 +239,9 @@ pub(super) fn words(drawing: &Drawing) -> Vec<&'static str> {
         Kind::Position => vec![
             "positionSettings/targetLabel positionSettings/stopLabel",
             "positionSettings/entryLabel positionSettings/fontSize",
+            "positionSettings/textColor positionSettings/textPosition",
+            "#levelLabels positionSettings/showLevelPrices positionSettings/showLevelPercent \
+             positionSettings/showLevelRr positionSettings/showLevelHit",
         ],
         _ => Vec::new(),
     }

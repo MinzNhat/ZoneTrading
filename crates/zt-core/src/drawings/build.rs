@@ -73,7 +73,7 @@ fn note(price: Option<String>) -> Value {
         look["backgroundOpacity"] = 1.into();
         look["decimalPlaces"] = 3.into();
         note["text"] = price.into();
-        note["fontSize"] = 12.into();
+        note["fontSize"] = 8.into();
     }
     note["noteSettings"] = look;
     note

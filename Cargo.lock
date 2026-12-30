@@ -913,7 +913,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zt-admin"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "makepad-widgets",
  "serde_json",
@@ -922,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "zt-app"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "makepad-code-editor",
  "makepad-widgets",
@@ -939,7 +939,7 @@ dependencies = [
 
 [[package]]
 name = "zt-application"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "serde",
  "serde_json",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "zt-assistant"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "serde_json",
  "zt-application",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "zt-core"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "serde",
  "serde_json",
@@ -968,7 +968,7 @@ dependencies = [
 
 [[package]]
 name = "zt-pine"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "serde_json",
  "zt-core",
@@ -976,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "zt-protocol"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "serde",
  "serde_json",
@@ -984,11 +984,11 @@ dependencies = [
 
 [[package]]
 name = "zt-quant"
-version = "1.0.13"
+version = "1.0.14"
 
 [[package]]
 name = "zt-studies"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "serde_json",
  "zt-core",
@@ -997,7 +997,7 @@ dependencies = [
 
 [[package]]
 name = "zt-ui"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "makepad-widgets",
 ]

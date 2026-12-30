@@ -410,7 +410,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
     let pdh_d = build_zoni_drawing("z-pdh".into(), &pdh, &candles, 3600, 0.01, None).unwrap();
     assert_eq!(pdh_d.value()["type"], "trendline");
     assert_eq!(pdh_d.current_bar_extension(), (true, 15));
-    assert_eq!(pdh_d.font_size(), 7.0);
+    assert_eq!(pdh_d.font_size(), 8.0);
     assert_eq!(pdh_d.word("textAlign"), Some("right"));
     assert_eq!(pdh_d.number("price"), pdh_d.number("price2"));
 
@@ -428,9 +428,9 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
     assert_eq!(plain.tool_id(), "horizontal");
     let plain_d = build_zoni_drawing("z-flat".into(), &plain, &candles, 3600, 0.01, None).unwrap();
     assert_eq!(plain_d.value()["type"], "horizontal");
-    assert_eq!(plain_d.font_size(), 7.0);
+    assert_eq!(plain_d.font_size(), 8.0);
 
-    // 3. Box/Zone defaults to 7px, extend 15, right-aligned, vertically centered inside.
+    // 3. Box/Zone defaults to 8px, extend 15, right-aligned, vertically centered inside.
     let zone = DrawItem::Zone {
         from_time: t0,
         to_time: Some(t1),
@@ -446,7 +446,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
     };
     let zone_d = build_zoni_drawing("z-box".into(), &zone, &candles, 3600, 0.01, None).unwrap();
     assert_eq!(zone_d.current_bar_extension(), (true, 15));
-    assert_eq!(zone_d.font_size(), 7.0);
+    assert_eq!(zone_d.font_size(), 8.0);
     assert_eq!(zone_d.word("textAlign"), Some("right"));
     assert_eq!(
         zone_d.value()["rectangleSettings"]["textPlacement"],
@@ -457,7 +457,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
         "middle"
     );
 
-    // 4. Text tool defaults to 7px.
+    // 4. Text tool defaults to 8px.
     let txt = DrawItem::Text {
         time: t1,
         price: 112.0,
@@ -467,7 +467,7 @@ fn zoni_defaults_font_9_extend_15_pdh_trendline_and_alignments() {
         extras: Map::new(),
     };
     let txt_d = build_zoni_drawing("z-txt".into(), &txt, &candles, 3600, 0.01, None).unwrap();
-    assert_eq!(txt_d.font_size(), 7.0);
+    assert_eq!(txt_d.font_size(), 8.0);
     assert_eq!(txt_d.word("text"), Some("Chú thích tiếng Việt"));
 }
 
@@ -568,4 +568,87 @@ fn expanded_options_apply_fib_level_colors_text_align_and_timeframe_visibility()
     assert_eq!(levels[1]["value"], json!(0.618));
     assert_eq!(levels[1]["color"], json!("#f59e0b"));
     assert_eq!(levels[1]["colorMode"], json!("custom"));
+}
+
+#[test]
+fn position_draw_and_update_support_partial_targets_and_be_target() {
+    let candles = synthetic_structure_candles();
+    let t0 = candles[10].time.value() as f64;
+    let t1 = candles[20].time.value() as f64;
+    let mut extras = Map::new();
+    extras.insert("textColor".into(), json!("#ffffff"));
+    extras.insert("textPosition".into(), json!("left"));
+    extras.insert(
+        "be_target".into(),
+        json!({
+            "price": 106.0,
+            "label": "BE",
+            "color": "#f59e0b",
+            "width": 1.5,
+            "style": "dashed",
+            "textColor": "#f59e0b",
+            "textPosition": "right"
+        }),
+    );
+    extras.insert(
+        "targets".into(),
+        json!([
+            {
+                "price": 104.0,
+                "percent": 40.0,
+                "label": "TP1",
+                "color": "#00bcd4",
+                "width": 1.0,
+                "style": "solid",
+                "textColor": "#00bcd4",
+                "textPosition": "right"
+            },
+            {
+                "price": 101.0,
+                "percent": 35.0,
+                "label": "TP2",
+                "color": "#22c55e",
+                "width": 2.0,
+                "style": "dotted",
+                "textColor": "#22c55e",
+                "textPosition": "center"
+            }
+        ]),
+    );
+    let item = DrawItem::Position {
+        side: "short".into(),
+        entry: 108.0,
+        stop: 112.0,
+        target: 98.0,
+        from_time: t0,
+        to_time: Some(t1),
+        extend_bars: None,
+        font_size: Some(10.0),
+        extras,
+    };
+    crate::analysis_checks::check_draw_item(&item).unwrap();
+    let d = build_zoni_drawing("z-pos".into(), &item, &candles, 3600, 0.01, None).unwrap();
+    let be = zt_core::drawings::position_levels::be_target(&d).unwrap();
+    assert!(be.enabled);
+    assert!((be.price - 106.0).abs() < 1e-9);
+    assert_eq!(be.label, "BE");
+    let tps = zt_core::drawings::position_levels::targets(&d);
+    assert_eq!(tps.len(), 2);
+    assert_eq!(tps[0].percent, Some(40.0));
+    assert_eq!(tps[1].text_position, "center");
+    assert_eq!(d.word("positionSettings/textPosition"), Some("left"));
+
+    // Updating be_target through update_zoni_drawing succeeds.
+    let mut patch = Map::new();
+    patch.insert("be_target".into(), json!(105.5));
+    let m = update_zoni_drawing(&d, &patch).unwrap();
+    let updated = m.after.unwrap();
+    assert!(
+        (zt_core::drawings::position_levels::be_target(&updated)
+            .unwrap()
+            .price
+            - 105.5)
+            .abs()
+            < 1e-9
+    );
 }
