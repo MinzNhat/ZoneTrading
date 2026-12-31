@@ -6,6 +6,20 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.16] - 2026-12-31
+
+### Added
+- MCP `get_calendar`: this week's economic calendar the app already loaded, filtered by currency and impact.
+- MCP `get_order_flow`: buy/sell volume, delta, cumulative delta and point of control per bar from the footprints already loaded (MT5 only).
+- MCP drawing groups: `draw` takes a `group` name, `get_chart_context` shows it, and `delete_drawings` removes a whole group.
+- MCP price alerts: a `level` or `trendline` drawn with `alert: true` (and `alertMessage`) notifies the person when price crosses it; it never places an order.
+- `get_chart_context` reports each Position plan's status (`pending`, `filled`, `tp`, `sl`).
+- `get_market_structure` reports how much of each FVG and order block is filled (`filled_pct`, remaining range), how many times price came back (`touches`, `last_touch`), and counts the forming bar.
+
+### Fixed
+- MCP calls made while the app reconnects wait up to 20 seconds for it instead of failing at once.
+- `get_state` and `get_chart_context` give the same symbol and source for a chart.
+
 ## [1.0.15] - 2026-12-31
 
 ### Fixed

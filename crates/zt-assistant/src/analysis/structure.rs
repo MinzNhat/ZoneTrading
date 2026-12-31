@@ -38,6 +38,23 @@ pub struct StructureGap {
     pub bottom: f64,
     /// `bullish` or `bearish`.
     pub direction: &'static str,
+    /// What later prices did to it.
+    pub zone: ZoneVisits,
+}
+
+/// What prices after a zone formed did to it: how deep they went, how often they came back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ZoneVisits {
+    /// Share of the zone already traded through, 0 to 100.
+    pub filled_pct: f64,
+    /// Top of the part not traded yet.
+    pub remaining_top: f64,
+    /// Bottom of the part not traded yet.
+    pub remaining_bottom: f64,
+    /// Separate returns into the zone (consecutive candles inside count once).
+    pub touches: usize,
+    /// Time of the newest candle inside the zone, seconds since 1970.
+    pub last_touch: Option<i64>,
 }
 
 /// An order block: the last opposite candle before a break.
@@ -51,6 +68,8 @@ pub struct StructureBlock {
     pub bottom: f64,
     /// `bullish` or `bearish`.
     pub direction: &'static str,
+    /// What prices after the break did to it.
+    pub zone: ZoneVisits,
 }
 
 /// Equal highs or lows: liquidity resting at one price.
@@ -83,6 +102,8 @@ pub struct MarketStructure {
     pub pdh: Option<f64>,
     /// Previous day low, when the candles reach back that far.
     pub pdl: Option<f64>,
+    /// Fill and touches also count the bar still forming (it never makes structure).
+    pub includes_forming_bar: bool,
 }
 
 impl MarketStructure {
@@ -107,13 +128,22 @@ impl MarketStructure {
                 "top": r(g.top),
                 "bottom": r(g.bottom),
                 "direction": g.direction,
+                "filled_pct": (g.zone.filled_pct * 10.0).round() / 10.0,
+                "remaining_top": r(g.zone.remaining_top),
+                "remaining_bottom": r(g.zone.remaining_bottom),
+                "touches": g.zone.touches,
+                "last_touch": g.zone.last_touch,
             })).collect::<Vec<_>>(),
             "order_blocks": self.order_blocks.iter().map(|b| json!({
                 "time": b.time,
                 "top": r(b.top),
                 "bottom": r(b.bottom),
                 "direction": b.direction,
+                "filled_pct": (b.zone.filled_pct * 10.0).round() / 10.0,
+                "touches": b.zone.touches,
+                "last_touch": b.zone.last_touch,
             })).collect::<Vec<_>>(),
+            "includes_forming_bar": self.includes_forming_bar,
             "liquidity_pools": self.liquidity.iter().take(8).map(|p| json!({
                 "kind": p.kind,
                 "price": r(p.price),
@@ -138,7 +168,22 @@ pub fn market_structure(
     pivot_left: usize,
     pivot_right: usize,
 ) -> MarketStructure {
-    let mut out = MarketStructure::default();
+    market_structure_with_live(candles, None, pivot_left, pivot_right)
+}
+
+/// [`market_structure`] on closed `candles`, with the bar still forming (`live`) counted only
+/// for how far zones were filled and touched: price already inside a gap shows, even though
+/// the bar has not closed.
+pub fn market_structure_with_live(
+    candles: &[Candle],
+    live: Option<&Candle>,
+    pivot_left: usize,
+    pivot_right: usize,
+) -> MarketStructure {
+    let mut out = MarketStructure {
+        includes_forming_bar: live.is_some(),
+        ..MarketStructure::default()
+    };
     let n = candles.len();
     if n < 3 {
         return out;
@@ -151,11 +196,11 @@ pub fn market_structure(
     // 2. Confirmed swing highs & lows.
     out.swings = confirmed_swings(candles, left, right);
     // 3. BOS / CHoCH by closing price & Order Blocks.
-    let (events, order_blocks) = structure_breaks_and_obs(candles, &out.swings, right);
+    let (events, order_blocks) = structure_breaks_and_obs(candles, live, &out.swings, right);
     out.events = events;
     out.order_blocks = order_blocks;
     // 4. Unfilled FVGs (3-candle imbalances).
-    out.fvgs = unfilled_fvgs(candles);
+    out.fvgs = unfilled_fvgs(candles, live);
     // 5. Equal Highs / Equal Lows liquidity pools within 0.15 * ATR.
     out.liquidity = liquidity_pools(&out.swings, atr * 0.15);
     // 6. PDH / PDL (previous UTC day high & low).
@@ -223,6 +268,7 @@ fn confirmed_swings(candles: &[Candle], left: usize, right: usize) -> Vec<Struct
 /// Detects BOS/CHoCH structure breaks by close and returns the nearest unmitigated Order Blocks.
 fn structure_breaks_and_obs(
     candles: &[Candle],
+    live: Option<&Candle>,
     swings: &[StructureSwing],
     right: usize,
 ) -> (Vec<StructureEvent>, Vec<StructureBlock>) {
@@ -234,7 +280,8 @@ fn structure_breaks_and_obs(
     let mut used_high = HashSet::new();
     let mut used_low = HashSet::new();
     let mut swing_cursor = 0usize;
-    let mut raw_obs: Vec<(usize, StructureBlock)> = Vec::new();
+    // (order block candle, break candle, block)
+    let mut raw_obs: Vec<(usize, usize, StructureBlock)> = Vec::new();
 
     for (i, bar) in candles.iter().enumerate() {
         while swing_cursor < swings.len() && swings[swing_cursor].index + right <= i {
@@ -266,11 +313,13 @@ fn structure_breaks_and_obs(
                 {
                     raw_obs.push((
                         ob_i,
+                        i,
                         StructureBlock {
                             time: ob_bar.time.value(),
                             top: ob_bar.high,
                             bottom: ob_bar.low,
                             direction: "bullish",
+                            zone: ZoneVisits::default(),
                         },
                     ));
                 }
@@ -296,11 +345,13 @@ fn structure_breaks_and_obs(
                 {
                     raw_obs.push((
                         ob_i,
+                        i,
                         StructureBlock {
                             time: ob_bar.time.value(),
                             top: ob_bar.high,
                             bottom: ob_bar.low,
                             direction: "bearish",
+                            zone: ZoneVisits::default(),
                         },
                     ));
                 }
@@ -311,7 +362,7 @@ fn structure_breaks_and_obs(
     // Keep nearest unmitigated OB on each side.
     let mut best_bull: Option<StructureBlock> = None;
     let mut best_bear: Option<StructureBlock> = None;
-    for (ob_i, ob) in raw_obs.into_iter().rev() {
+    for (ob_i, break_i, mut ob) in raw_obs.into_iter().rev() {
         let broken = candles[ob_i + 1..].iter().any(|c| {
             if ob.direction == "bullish" {
                 c.close < ob.bottom
@@ -322,6 +373,13 @@ fn structure_breaks_and_obs(
         if broken {
             continue;
         }
+        // Visits count from the candle after the break: the move away from the block.
+        let later: Vec<Candle> = candles[(break_i + 1).min(candles.len())..]
+            .iter()
+            .chain(live)
+            .copied()
+            .collect();
+        ob.zone = zone_visits(ob.top, ob.bottom, ob.direction == "bullish", &later);
         if ob.direction == "bullish" && best_bull.is_none() {
             best_bull = Some(ob);
         } else if ob.direction == "bearish" && best_bear.is_none() {
@@ -340,37 +398,72 @@ fn structure_breaks_and_obs(
     (events, order_blocks)
 }
 
-/// Finds 3-candle Fair Value Gaps not yet mitigated by subsequent candles.
-fn unfilled_fvgs(candles: &[Candle]) -> Vec<StructureGap> {
+/// Finds 3-candle Fair Value Gaps not yet fully filled by later candles (`live`, the bar
+/// still forming, counts for the fill too).
+fn unfilled_fvgs(candles: &[Candle], live: Option<&Candle>) -> Vec<StructureGap> {
     let n = candles.len();
     let mut fvgs = Vec::new();
     for i in 2..n {
         let (a, c) = (candles[i - 2], candles[i]);
-        if c.low > a.high {
-            let (bottom, top) = (a.high, c.low);
-            let filled = candles[i + 1..].iter().any(|later| later.low <= bottom);
-            if !filled {
-                fvgs.push(StructureGap {
-                    time: candles[i - 1].time.value(),
-                    top,
-                    bottom,
-                    direction: "bullish",
-                });
-            }
+        let gap = if c.low > a.high {
+            Some((a.high, c.low, true))
         } else if c.high < a.low {
-            let (bottom, top) = (c.high, a.low);
-            let filled = candles[i + 1..].iter().any(|later| later.high >= top);
-            if !filled {
-                fvgs.push(StructureGap {
-                    time: candles[i - 1].time.value(),
-                    top,
-                    bottom,
-                    direction: "bearish",
-                });
-            }
+            Some((c.high, a.low, false))
+        } else {
+            None
+        };
+        let Some((bottom, top, bullish)) = gap else {
+            continue;
+        };
+        let later: Vec<Candle> = candles[i + 1..].iter().chain(live).copied().collect();
+        let zone = zone_visits(top, bottom, bullish, &later);
+        if zone.filled_pct < 100.0 {
+            fvgs.push(StructureGap {
+                time: candles[i - 1].time.value(),
+                top,
+                bottom,
+                direction: if bullish { "bullish" } else { "bearish" },
+                zone,
+            });
         }
     }
     fvgs
+}
+
+/// How `later` candles visited the zone `bottom..top`. A bullish zone sits below price and is
+/// filled from the top down; a bearish one sits above and is filled from the bottom up.
+pub(crate) fn zone_visits(top: f64, bottom: f64, bullish: bool, later: &[Candle]) -> ZoneVisits {
+    let height = (top - bottom).max(f64::EPSILON);
+    let mut visits = ZoneVisits {
+        filled_pct: 0.0,
+        remaining_top: top,
+        remaining_bottom: bottom,
+        touches: 0,
+        last_touch: None,
+    };
+    let mut inside_before = false;
+    for bar in later {
+        let inside = if bullish {
+            bar.low <= top
+        } else {
+            bar.high >= bottom
+        };
+        if inside {
+            if !inside_before {
+                visits.touches += 1;
+            }
+            visits.last_touch = Some(bar.time.value());
+            if bullish {
+                visits.remaining_top = visits.remaining_top.min(bar.low).max(bottom);
+            } else {
+                visits.remaining_bottom = visits.remaining_bottom.max(bar.high).min(top);
+            }
+        }
+        inside_before = inside;
+    }
+    let left = (visits.remaining_top - visits.remaining_bottom).max(0.0);
+    visits.filled_pct = ((1.0 - left / height) * 100.0).clamp(0.0, 100.0);
+    visits
 }
 
 /// Groups equal swing highs and lows within `tol` into liquidity pools.

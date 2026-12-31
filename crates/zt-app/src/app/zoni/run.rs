@@ -187,6 +187,7 @@ impl App {
             replay_now,
             start_pos: dvec2(0.0, 0.0),
             sketches: &sketches,
+            group: None,
         })
         .map(|_| ())
     }

@@ -103,6 +103,29 @@ impl FootprintCache {
         self.failed_at.insert(bar_time, Cx::monotonic_now());
     }
 
+    /// Per bar already loaded, newest last: `(bar_time, buy, sell, point of control)`.
+    pub fn summary(&self, most: usize) -> Vec<(i64, f64, f64, Option<f64>)> {
+        let mut bars: Vec<_> = self
+            .blocks
+            .iter()
+            .map(|(time, block)| {
+                let buy: f64 = block.rows.iter().map(|row| row.buy).sum();
+                let sell: f64 = block.rows.iter().map(|row| row.sell).sum();
+                let poc = block
+                    .rows
+                    .iter()
+                    .max_by(|a, b| {
+                        (a.buy + a.sell + a.neutral).total_cmp(&(b.buy + b.sell + b.neutral))
+                    })
+                    .map(|row| row.price);
+                (*time, buy, sell, poc)
+            })
+            .collect();
+        bars.sort_by_key(|bar| bar.0);
+        let skip = bars.len().saturating_sub(most);
+        bars.split_off(skip)
+    }
+
     pub fn get(&mut self, bar_time: i64) -> Option<&FootprintBlock> {
         if self.blocks.contains_key(&bar_time) {
             self.touch(bar_time);

@@ -658,3 +658,39 @@ fn position_draw_and_update_support_partial_targets_and_be_target() {
             < 1e-9
     );
 }
+
+#[test]
+fn a_gap_price_entered_reports_how_much_is_filled_and_the_touches() {
+    // Bullish gap 26787..27240 (bars 0 and 2), then price comes back down to 27091, leaves,
+    // and the forming bar dips in again.
+    const T: i64 = 1_700_000_000;
+    let candles = vec![
+        bar(T, 26700.0, 26787.0, 26650.0, 26760.0, 1.0),
+        bar(T + 60, 26760.0, 27300.0, 26750.0, 27280.0, 1.0),
+        bar(T + 120, 27280.0, 27500.0, 27240.0, 27450.0, 1.0),
+        bar(T + 180, 27450.0, 27460.0, 27091.0, 27300.0, 1.0),
+        bar(T + 240, 27300.0, 27400.0, 27250.0, 27380.0, 1.0),
+    ];
+    let live = bar(T + 300, 27380.0, 27390.0, 27150.0, 27200.0, 1.0);
+    let ms = market_structure_with_live(&candles, Some(&live), 1, 1);
+    let gap = ms
+        .fvgs
+        .iter()
+        .find(|g| g.direction == "bullish" && g.bottom == 26787.0)
+        .expect("the gap is still partly open");
+    assert_eq!(gap.zone.touches, 2);
+    assert_eq!(gap.zone.last_touch, Some(T + 300));
+    assert_eq!(gap.zone.remaining_top, 27091.0);
+    let expected = (27240.0 - 27091.0) / (27240.0 - 26787.0) * 100.0;
+    assert!((gap.zone.filled_pct - expected).abs() < 1e-9);
+    assert!(ms.includes_forming_bar);
+
+    // Without the forming bar, only the first return counts.
+    let closed = market_structure(&candles, 1, 1);
+    let gap = closed
+        .fvgs
+        .iter()
+        .find(|g| g.bottom == 26787.0)
+        .expect("gap");
+    assert_eq!(gap.zone.touches, 1);
+}

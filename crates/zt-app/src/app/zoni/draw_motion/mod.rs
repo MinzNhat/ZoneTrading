@@ -326,6 +326,8 @@ pub struct DrawInput<'a> {
     pub start_pos: DVec2,
     /// Per item, what the chart built for a `tool` item (the tool's own form).
     pub sketches: &'a [Option<Drawing>],
+    /// The analysis group every drawing of the batch joins.
+    pub group: Option<&'a str>,
 }
 
 impl DrawMotion {
@@ -342,6 +344,7 @@ impl DrawMotion {
             replay_now,
             start_pos,
             sketches,
+            group,
         } = input;
         if candles.is_empty() {
             return Err("Cannot draw: chart has no candle data.".into());
@@ -378,7 +381,7 @@ impl DrawMotion {
                             replay_now,
                         ),
                     };
-                    match built {
+                    match built.map(|one| zt_assistant::analysis::with_zoni_group(one, group)) {
                         Ok(target) => {
                             // Only where the drawing can reach on with the newest bar.
                             let extend_bars = item.wants_extend_bars().filter(|_| {

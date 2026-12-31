@@ -34,7 +34,7 @@ class SelfHostedMcpTests(unittest.TestCase):
         user_access.create_user("owner@example.com", "owner-pass-123")
         user_access.create_user("member@example.com", "member-pass-123")
 
-        self.hub = McpHub(call_timeout=5.0)
+        self.hub = McpHub(call_timeout=5.0, reconnect_wait=0.05)
         router, _ = build_mcp_router(self.hub)
         app = FastAPI()
         app.include_router(auth_router)
@@ -312,6 +312,50 @@ class McpHubAsyncTests(unittest.IsolatedAsyncioTestCase):
         await hub.revoke_user("user-1")
         await attach_task
         self.assertIsNone(hub.lookup(link))
+
+    async def test_a_call_waits_for_the_app_to_reconnect(self) -> None:
+        hub = McpHub(call_timeout=2.0, reconnect_wait=2.0)
+        link = await hub.create_link("user-1")
+        slot = hub.lookup(link)
+        assert slot is not None
+        incoming: asyncio.Queue[str] = asyncio.Queue()
+
+        class _FakeWs:
+            async def accept(self) -> None:
+                pass
+
+            async def receive_text(self) -> str:
+                msg = await incoming.get()
+                if msg == "__CLOSE__":
+                    raise WebSocketDisconnect(1000)
+                return msg
+
+            async def send_text(self, text: str) -> None:
+                call_id = json.loads(text)["call"]
+                await incoming.put(json.dumps({"answer": call_id, "text": "ok", "error": False}))
+
+            async def close(self, code: int = 1000) -> None:
+                await incoming.put("__CLOSE__")
+
+        # The call starts while no app is connected; the app comes back a moment later.
+        call = asyncio.create_task(hub.call_tool(slot, "get_state", {}))
+        await asyncio.sleep(0.1)
+        attach = asyncio.create_task(hub.attach(link, "user-1", _FakeWs()))  # type: ignore[arg-type]
+        await incoming.put(
+            json.dumps({"tools": [{"name": "get_state", "inputSchema": {"type": "object"}}]})
+        )
+        result = await call
+        self.assertFalse(result["isError"])
+        self.assertEqual(result["content"][0]["text"], "ok")
+
+        # With no app at all, the call still ends with app_disconnected after the wait.
+        await hub.revoke_user("user-1")
+        await attach
+        quick = McpHub(call_timeout=1.0, reconnect_wait=0.05)
+        other = quick.lookup(await quick.create_link("user-2"))
+        assert other is not None
+        gone = await quick.call_tool(other, "get_state", {})
+        self.assertIn("app_disconnected", gone["content"][0]["text"])
 
 
 if __name__ == "__main__":

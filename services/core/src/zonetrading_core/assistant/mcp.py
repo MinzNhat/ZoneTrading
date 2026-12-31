@@ -40,6 +40,8 @@ _LINK_PATTERN = re.compile(r"^ztm_[A-Za-z0-9_-]{43}$")
 MOST_CALL = 256 * 1024
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 CALL_TIMEOUT = 120.0
+# How long a call waits for the app to come back (and list its tools) before saying it is gone.
+RECONNECT_WAIT = 20.0
 TRADING_VERBS = frozenset(
     {"place", "send", "submit", "open", "modify", "amend", "close", "cancel", "buy", "sell"}
 )
@@ -50,7 +52,10 @@ TRADING_NOUNS = frozenset(
 INSTRUCTIONS = (
     "These tools change the person's own open ZoneTrading chart app: theme, accent, "
     "language, chart layouts, symbols, timeframes, chart types, workspaces, the quick "
-    "trade bar, and Pine indicators. There are no trading tools here; a position "
+    "trade bar, and Pine indicators. Give each analysis a draw `group` name so "
+    "delete_drawings can remove it whole; get_calendar reads this week's news and "
+    "get_order_flow reads MT5 footprint delta; a level or trendline with alert: true "
+    "is a price alert. There are no trading tools here; a position "
     "drawing is only a plan on the chart."
 )
 
@@ -183,13 +188,21 @@ class _LinkSlot:
     image_media: dict[tuple[int, int], str] = field(default_factory=dict)
     ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
     sending: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Set while the app is connected and has listed its tools.
+    ready: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class McpHub:
     """In-memory registry of personal MCP links (stored by SHA-256 digest only)."""
 
-    def __init__(self, call_timeout: float = CALL_TIMEOUT, store: LinkStore | None = None) -> None:
+    def __init__(
+        self,
+        call_timeout: float = CALL_TIMEOUT,
+        store: LinkStore | None = None,
+        reconnect_wait: float = RECONNECT_WAIT,
+    ) -> None:
         self.call_timeout = call_timeout
+        self.reconnect_wait = reconnect_wait
         self.store = store
         self._by_digest: dict[str, _LinkSlot] = {}
         self._by_user: dict[str, str] = {}
@@ -274,6 +287,8 @@ class McpHub:
         await socket.accept()
         previous = slot.socket
         slot.socket = socket
+        # Calls wait until this connection has listed its tools.
+        slot.ready.clear()
         if previous is not None and previous is not socket:
             with suppress(Exception):
                 await previous.close(code=1000)
@@ -288,6 +303,8 @@ class McpHub:
                     continue
                 if "tools" in msg and isinstance(msg["tools"], list):
                     slot.tools = _filter_tools(msg["tools"])
+                    if slot.socket is socket:
+                        slot.ready.set()
                     raw_instructions = msg.get("instructions")
                     if isinstance(raw_instructions, str) and raw_instructions.strip():
                         slot.instructions = raw_instructions
@@ -320,6 +337,7 @@ class McpHub:
         finally:
             if slot.socket is socket:
                 slot.socket = None
+                slot.ready.clear()
                 for fut in list(slot.waiting.values()):
                     if not fut.done():
                         fut.set_result(None)
@@ -341,6 +359,12 @@ class McpHub:
                 ],
                 "isError": True,
             }
+        if name != "end_session" and not slot.ready.is_set():
+            # The app may be reconnecting (a page reload, a network change): give it a moment
+            # instead of failing the first calls after it comes back.
+            with suppress(TimeoutError):
+                async with asyncio.timeout(self.reconnect_wait):
+                    await slot.ready.wait()
         sock = slot.socket
         if sock is None:
             if name == "end_session":

@@ -17,6 +17,7 @@ mod pitchforks;
 mod plane;
 mod position;
 pub mod position_levels;
+pub use position::{progress as position_progress, Progress as PositionProgress};
 pub mod presets;
 mod ranges;
 pub mod settings;

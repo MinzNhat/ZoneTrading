@@ -16,7 +16,8 @@ use crate::features::navbar::tabs::WorkspaceTabsWidgetRefExt;
 use std::collections::VecDeque;
 use zt_assistant::analysis::{
     can_zoni_modify, encode_candles_bundle, filter_replay_candles, is_zoni_drawing,
-    market_structure, update_zoni_drawing, CandleFrameInput, FocusArea, CANDLES_BUDGET_BYTES,
+    market_structure, market_structure_with_live, update_zoni_drawing, CandleFrameInput, FocusArea,
+    CANDLES_BUDGET_BYTES,
 };
 use zt_assistant::{
     tools::{self, grid_blocks, Guide, SettingLayer},

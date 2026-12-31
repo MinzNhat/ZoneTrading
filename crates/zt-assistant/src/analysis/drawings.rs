@@ -1138,6 +1138,21 @@ pub fn apply_drawing_fields(drawing: &mut Drawing, fields: &Map<String, Value>) 
                     }
                 }
             }
+            // A price alert on a horizontal line or trendline: the app tells the person
+            // when price crosses it. It never places an order.
+            "alert" | "alertEnabled" => {
+                if let Some(on) = v.as_bool() {
+                    if zt_core::drawings::alerts::can_alert(drawing) {
+                        drawing.set("alertEnabled", on);
+                    }
+                }
+            }
+            "alertMessage" => {
+                if let Some(message) = v.as_str() {
+                    let message: String = message.chars().take(200).collect();
+                    drawing.set("alertMessage", message);
+                }
+            }
             "visibleTimeframes" => {
                 if v.is_null() {
                     drawing.set("visibleTimeframes", Value::Null);

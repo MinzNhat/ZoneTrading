@@ -604,6 +604,11 @@ impl CandleChart {
         self.studies.tails_json()
     }
 
+    /// Buy/sell volume per bar from the footprints already loaded, newest last.
+    pub fn footprint_summary(&self, most: usize) -> Vec<(i64, f64, f64, Option<f64>)> {
+        self.footprints.summary(most)
+    }
+
     /// Candles currently displayed on this chart (respects replay slicing).
     pub fn visible_candles(&self) -> Vec<Candle> {
         self.shown().to_vec()
