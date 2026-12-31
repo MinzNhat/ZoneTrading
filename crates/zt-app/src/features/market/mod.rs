@@ -977,6 +977,11 @@ impl MarketController {
         }
     }
 
+    /// Whether the chart at `place` already has every older candle the source holds.
+    pub fn history_complete(&self, place: usize) -> bool {
+        self.feeds.get(place).is_none_or(|feed| feed.older_done)
+    }
+
     fn is_asking(&self, place: usize, which: impl Fn(Ask) -> bool) -> bool {
         self.asks().any(|(asker, ask)| asker == place && which(ask))
     }

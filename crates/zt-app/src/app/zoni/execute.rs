@@ -123,7 +123,8 @@ impl App {
             | Command::GetChartContext { .. }
             | Command::GetMarketStructure { .. }
             | Command::GetCalendar { .. }
-            | Command::GetOrderFlow { .. } => {}
+            | Command::GetOrderFlow { .. }
+            | Command::ScreenshotChart { .. } => {}
             Command::FocusArea { area, .. } => return self.exec_focus_area(cx, command, area),
             Command::Draw { focus, items, .. } => {
                 return self.exec_draw(cx, command, focus, items);

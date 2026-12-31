@@ -229,6 +229,10 @@ enum MotionPhase {
         began: f64,
         drag_from: DVec2,
         drag_to: DVec2,
+        /// When older candles were first asked for, to reach a point before the loaded ones.
+        history_since: Option<f64>,
+        /// Pans made for this wave; a second one when the first did not bring it into view.
+        pans: u8,
     },
     /// Pick the active tool on `DrawingRail` for the current tool sub-wave.
     PickTool {
@@ -652,6 +656,8 @@ impl DrawMotion {
                 began: now,
                 drag_from: self.lead_pos,
                 drag_to: self.lead_pos,
+                history_since: None,
+                pans: 0,
             };
             return;
         }

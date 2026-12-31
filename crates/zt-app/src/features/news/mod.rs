@@ -54,6 +54,12 @@ mod dsl {
             menu := ZtMenu{ row_height: 28 padding_x: 8 }
         }
 
+        let ImpactChip = ZtButton{
+            width: Fit height: 26 radius: 5 padding_x: 9
+            variant: ButtonVariant.Outline
+            size: 11 weight: Weight.Medium
+        }
+
         mod.widgets.NewsPageBase = #(NewsPage::register_widget(vm))
         mod.widgets.NewsPage = set_type_default() do mod.widgets.NewsPageBase{
             width: Fill height: Fill
@@ -93,6 +99,11 @@ mod dsl {
                         stat_sep := ZtLabel{ width: Fit size: 11 tone: Tone.Muted }
                         stat_total := ZtLabel{ width: Fit size: 11 weight: Weight.Medium tone: Tone.Muted }
                     }
+                    cal_filter := ZtIconButton{
+                        width: 26 height: 26 radius: 5
+                        icon: IconName.ListFilter icon_size: 14 icon_stroke: 1.7
+                        tone: Tone.Muted
+                    }
                     cal_toggle := ZtIconButton{
                         visible: false
                         width: 26 height: 26 radius: 5
@@ -125,6 +136,34 @@ mod dsl {
                         stat_sep_n := ZtLabel{ width: Fit size: 10.5 tone: Tone.Muted }
                         stat_total_n := ZtLabel{ width: Fit size: 10.5 weight: Weight.Medium tone: Tone.Muted }
                     }
+                }
+            }
+            row_cal := ZtPanel{
+                visible: false
+                width: Fill height: 36
+                flow: Right spacing: 6
+                surface: Surface.Bar
+                edges: Inset{bottom: 1}
+                padding: Inset{left: 7 right: 7}
+                align: Align{x: 0.0 y: 0.5}
+                cal_search := ZtField{
+                    width: Fill height: 26 radius: 5
+                    surface: Surface.Field
+                    icon.icon: IconName.Search
+                }
+                imp_high := ImpactChip{}
+                imp_medium := ImpactChip{}
+                imp_low := ImpactChip{}
+                cur_pop := ZtPopover{
+                    offset: 4
+                    cur_btn := DropBtn{ width: Fit }
+                    content := DropMenu{ width: 140 }
+                }
+                cal_count := ZtLabel{ width: Fit size: 11 tone: Tone.Muted }
+                cal_reset := ZtButton{
+                    height: 26 radius: 5 padding_x: 8
+                    variant: ButtonVariant.Ghost
+                    size: 11 weight: Weight.Medium
                 }
             }
             board_host := View{
@@ -169,6 +208,9 @@ pub struct NewsBoard {
     wire_scroll: f64,
     #[rust]
     wire_max_scroll: f64,
+    /// Top of each news card in the list, plus the end; rebuilt when the list changes.
+    #[rust]
+    wire_offsets: Vec<f64>,
     #[rust]
     cal_scroll: f64,
     #[rust]
@@ -252,6 +294,14 @@ impl NewsBoard {
         }
     }
 
+    fn card_height(item: &NewsItem) -> f64 {
+        if item.summary.is_empty() {
+            62.0
+        } else {
+            82.0
+        }
+    }
+
     fn paint_wire(&mut self, cx: &mut Cx2d, area: Rect, palette: Palette) {
         let vi = self.locale == Locale::Vi;
         self.hit_cards.clear();
@@ -284,24 +334,35 @@ impl NewsBoard {
 
         cx.push_clip_rect(area);
 
-        let mut y = area.pos.y - self.wire_scroll;
-        let mut total_h = 0.0;
         let hover_pos = self.hover_pos;
-        let items = self.items.clone();
+        let items = std::mem::take(&mut self.items);
         let now_secs = self.now_secs;
-
-        for item in &items {
-            let has_summary = !item.summary.is_empty();
-            let card_h = if has_summary { 82.0 } else { 62.0 };
-            let card = rect(area.pos.x, y, area.size.x, card_h);
-            total_h += card_h + CARD_GAP;
-            y += card_h + CARD_GAP;
-
-            if card.pos.y + card.size.y < area.pos.y - 20.0
-                || card.pos.y > area.pos.y + area.size.y + 20.0
-            {
-                continue;
+        // Where each card starts: only the cards in view are painted (virtual scroll).
+        if self.wire_offsets.len() != items.len() + 1 {
+            self.wire_offsets.clear();
+            let mut at = 0.0;
+            self.wire_offsets.push(at);
+            for item in &items {
+                at += Self::card_height(item) + CARD_GAP;
+                self.wire_offsets.push(at);
             }
+        }
+        let total_h = self.wire_offsets.last().copied().unwrap_or(0.0);
+        let top = self.wire_scroll - 20.0;
+        let first = self
+            .wire_offsets
+            .partition_point(|o| *o <= top)
+            .saturating_sub(1);
+        let thumb_room = if area.size.x >= 420.0 { 1.0 } else { 0.0 };
+
+        for (index, item) in items.iter().enumerate().skip(first) {
+            let has_summary = !item.summary.is_empty();
+            let card_h = Self::card_height(item);
+            let y = area.pos.y - self.wire_scroll + self.wire_offsets[index];
+            if y > area.pos.y + area.size.y + 20.0 {
+                break;
+            }
+            let card = rect(area.pos.x, y, area.size.x, card_h);
 
             let hovered = hover_pos.is_some_and(|p| card.contains(p));
             let bg = if hovered { hover_bg } else { card_bg };
@@ -316,8 +377,41 @@ impl NewsBoard {
                 1.5,
             );
 
+            // The article's picture, or the source's initials in its own tile (no third-party
+            // logos are shown in their place).
+            let thumb_size = (card_h - 16.0) * thumb_room;
+            if thumb_size > 0.0 {
+                let thumb = rect(card.pos.x + 12.0, card.pos.y + 8.0, thumb_size, thumb_size);
+                let shown = !item.image.is_empty()
+                    && self.paint.logo(
+                        cx,
+                        &format!("{}{}", crate::adapters::logos::PICTURE_PREFIX, item.image),
+                        thumb,
+                        6.0,
+                    );
+                if !shown {
+                    self.paint.face(cx, thumb, alpha(accent, 0.14), 6.0);
+                    let initials: String = item
+                        .source_label
+                        .split_whitespace()
+                        .filter_map(|word| word.chars().next())
+                        .take(2)
+                        .collect::<String>()
+                        .to_uppercase();
+                    self.paint
+                        .text(cx, &initials, thumb, 0.5, (13.0, Weight::Semibold, accent));
+                }
+            }
+            let lx = card.pos.x
+                + 14.0
+                + if thumb_size > 0.0 {
+                    thumb_size + 10.0
+                } else {
+                    0.0
+                };
+
             // Top metadata row: [BREAKING] [CATEGORY] Source · Tickers ... [Relative Time]
-            let mut mx = card.pos.x + 14.0;
+            let mut mx = lx;
             let my = card.pos.y + 9.0;
             if item.breaking {
                 let bw = 62.0;
@@ -381,13 +475,13 @@ impl NewsBoard {
             }
 
             // Headline
-            let text_w = (card.size.x - 26.0).max(80.0);
+            let text_w = (card.pos.x + card.size.x - 12.0 - lx).max(80.0);
             let max_chars = ((text_w / 6.8) as usize).max(24);
             let headline = clip_line(&item.title, max_chars);
             self.paint.text(
                 cx,
                 &headline,
-                rect(card.pos.x + 14.0, card.pos.y + 30.0, text_w, 20.0),
+                rect(lx, card.pos.y + 30.0, text_w, 20.0),
                 0.0,
                 (12.0, Weight::Semibold, fg),
             );
@@ -398,7 +492,7 @@ impl NewsBoard {
                 self.paint.text(
                     cx,
                     &summary,
-                    rect(card.pos.x + 14.0, card.pos.y + 53.0, text_w, 18.0),
+                    rect(lx, card.pos.y + 53.0, text_w, 18.0),
                     0.0,
                     (10.5, Weight::Regular, muted),
                 );
@@ -412,6 +506,7 @@ impl NewsBoard {
             }
         }
 
+        self.items = items;
         self.wire_max_scroll = (total_h - area.size.y).max(0.0);
         self.wire_scroll = self.wire_scroll.clamp(0.0, self.wire_max_scroll);
 
@@ -495,17 +590,20 @@ impl NewsBoard {
 
         cx.push_clip_rect(body);
         let row_h = 54.0;
-        let mut y = body.pos.y - self.cal_scroll;
         let total_h = self.calendar.len() as f64 * row_h;
-        let events = self.calendar.clone();
-        for ev in &events {
+        // Rows have one height: only the rows in view are painted (virtual scroll).
+        let first = (self.cal_scroll / row_h).floor().max(0.0) as usize;
+        let visible = (body.size.y / row_h).ceil() as usize + 2;
+        let events: Vec<CalendarEvent> = self
+            .calendar
+            .iter()
+            .skip(first)
+            .take(visible)
+            .cloned()
+            .collect();
+        for (offset, ev) in events.iter().enumerate() {
+            let y = body.pos.y - self.cal_scroll + (first + offset) as f64 * row_h;
             let row = rect(body.pos.x, y, body.size.x, row_h);
-            y += row_h;
-            if row.pos.y + row.size.y < body.pos.y - 10.0
-                || row.pos.y > body.pos.y + body.size.y + 10.0
-            {
-                continue;
-            }
             let dot_col = Self::impact_color(&ev.impact);
             // Impact dot
             self.paint.face(
@@ -679,6 +777,55 @@ pub struct NewsPage {
     any_error: bool,
     #[rust]
     refresh_timer: Timer,
+    /// The calendar's own filters, shown on demand.
+    #[rust]
+    cal: CalendarFilter,
+}
+
+/// Which calendar events show: a search, impact levels and currencies.
+#[derive(Clone, Debug, Default)]
+struct CalendarFilter {
+    open: bool,
+    query: String,
+    /// High, Medium, Low turned off (all on by default).
+    hidden: [bool; 3],
+    /// Empty shows every currency.
+    currencies: HashSet<String>,
+}
+
+/// Currencies offered in the calendar's menu, in the feed's codes.
+const CAL_CURRENCIES: [&str; 9] = [
+    "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD", "CNY",
+];
+
+impl CalendarFilter {
+    fn impact_index(impact: &str) -> Option<usize> {
+        match impact {
+            "High" => Some(0),
+            "Medium" => Some(1),
+            "Low" => Some(2),
+            _ => None,
+        }
+    }
+
+    fn keeps(&self, event: &CalendarEvent) -> bool {
+        if let Some(index) = Self::impact_index(&event.impact) {
+            if self.hidden[index] {
+                return false;
+            }
+        }
+        if !self.currencies.is_empty() && !self.currencies.contains(&event.country) {
+            return false;
+        }
+        let query = self.query.trim().to_lowercase();
+        query.is_empty()
+            || event.title.to_lowercase().contains(&query)
+            || event.country.to_lowercase().contains(&query)
+    }
+
+    fn is_default(&self) -> bool {
+        self.query.trim().is_empty() && self.hidden == [false; 3] && self.currencies.is_empty()
+    }
 }
 
 impl NewsPage {
@@ -820,6 +967,8 @@ impl NewsPage {
             .zt_input(cx, ids!(search_narrow.input))
             .set_placeholder(cx, placeholder);
 
+        self.sync_calendar_controls(cx);
+
         let cat_entries: Vec<MenuEntry> = NewsCategory::ALL
             .iter()
             .enumerate()
@@ -860,6 +1009,84 @@ impl NewsPage {
             .set_entries(cx, src_entries);
     }
 
+    /// Labels, states and the currency menu of the calendar's filter row.
+    fn sync_calendar_controls(&self, cx: &mut Cx) {
+        let vi = self.locale == Locale::Vi;
+        self.view
+            .zt_button(cx, ids!(cal_filter))
+            .set_active(cx, self.cal.open || !self.cal.is_default());
+        self.view.zt_button(cx, ids!(cal_filter)).set_tooltip(
+            cx,
+            if vi {
+                "Lọc lịch kinh tế"
+            } else {
+                "Filter the calendar"
+            },
+        );
+        self.view
+            .view(cx, ids!(row_cal))
+            .set_visible(cx, self.cal.open);
+        self.view
+            .zt_input(cx, ids!(cal_search.input))
+            .set_placeholder(
+                cx,
+                if vi {
+                    "Tìm sự kiện..."
+                } else {
+                    "Search events..."
+                },
+            );
+        let names = if vi {
+            ["Cao", "Trung bình", "Thấp"]
+        } else {
+            ["High", "Medium", "Low"]
+        };
+        for (index, id) in [ids!(imp_high), ids!(imp_medium), ids!(imp_low)]
+            .into_iter()
+            .enumerate()
+        {
+            let chip = self.view.zt_button(cx, id);
+            chip.set_text(cx, names[index]);
+            chip.set_active(cx, !self.cal.hidden[index]);
+        }
+        let label = match self.cal.currencies.len() {
+            0 if vi => "Mọi tiền tệ".to_string(),
+            0 => "All currencies".to_string(),
+            1 => self
+                .cal
+                .currencies
+                .iter()
+                .next()
+                .cloned()
+                .unwrap_or_default(),
+            n if vi => format!("{n} tiền tệ"),
+            n => format!("{n} currencies"),
+        };
+        self.view.zt_button(cx, ids!(cur_btn)).set_text(cx, &label);
+        let entries: Vec<MenuEntry> = CAL_CURRENCIES
+            .iter()
+            .enumerate()
+            .map(|(i, code)| {
+                let mut item = MenuItem::new(LiveId((i + 1) as u64), Icon::None, *code);
+                if self.cal.currencies.contains(*code) {
+                    item = item.trailing(Trailing::Check);
+                }
+                MenuEntry::Row(item)
+            })
+            .collect();
+        self.view
+            .popover(cx, ids!(cur_pop))
+            .content()
+            .zt_menu(cx, ids!(menu))
+            .set_entries(cx, entries);
+        self.view
+            .zt_button(cx, ids!(cal_reset))
+            .set_text(cx, if vi { "Đặt lại" } else { "Reset" });
+        self.view
+            .widget(cx, ids!(cal_reset))
+            .set_visible(cx, !self.cal.is_default());
+    }
+
     fn sync_board(&mut self, cx: &mut Cx) {
         let vi = self.locale == Locale::Vi;
         let items = self.merged_items();
@@ -896,11 +1123,25 @@ impl NewsPage {
             self.view.zt_loader(cx, ids!(loader)).set_progress(1.0);
         }
 
+        let shown = self.calendar.iter().filter(|e| self.cal.keeps(e)).count();
+        let count = if vi {
+            format!("{shown}/{} sự kiện", self.calendar.len())
+        } else {
+            format!("{shown}/{} events", self.calendar.len())
+        };
+        self.view.zt_label(cx, ids!(cal_count)).set_text(cx, &count);
+
         let now_secs = current_unix_secs();
         let board = self.view.news_board(cx, ids!(board));
         if let Some(mut inner) = board.borrow_mut() {
             inner.items = items;
-            inner.calendar = self.calendar.clone();
+            inner.wire_offsets.clear();
+            inner.calendar = self
+                .calendar
+                .iter()
+                .filter(|event| self.cal.keeps(event))
+                .cloned()
+                .collect();
             inner.loading = loading;
             inner.error = self.any_error && !self.loaded_once;
             inner.locale = self.locale;
@@ -993,6 +1234,53 @@ impl Widget for NewsPage {
                         self.sync_board(cx);
                     }
                 }
+            }
+            if self.view.zt_button(cx, ids!(cal_filter)).clicked(actions) {
+                self.cal.open = !self.cal.open;
+                self.sync_calendar_controls(cx);
+                self.view.redraw(cx);
+            }
+            let mut cal_changed = false;
+            for (index, id) in [ids!(imp_high), ids!(imp_medium), ids!(imp_low)]
+                .into_iter()
+                .enumerate()
+            {
+                if self.view.zt_button(cx, id).clicked(actions) {
+                    self.cal.hidden[index] = !self.cal.hidden[index];
+                    cal_changed = true;
+                }
+            }
+            let cur_pop = self.view.popover(cx, ids!(cur_pop));
+            if let Some(id) = cur_pop.content().zt_menu(cx, ids!(menu)).selected(actions) {
+                let idx = (id.0 as usize).saturating_sub(1);
+                if let Some(code) = CAL_CURRENCIES.get(idx) {
+                    let code = code.to_string();
+                    if !self.cal.currencies.remove(&code) {
+                        self.cal.currencies.insert(code);
+                    }
+                    cal_changed = true;
+                }
+            }
+            let search_uid = self.view.zt_input(cx, ids!(cal_search.input)).widget_uid();
+            for action in actions.filter_widget_actions_cast::<TextInputAction>(search_uid) {
+                if let TextInputAction::Changed(text) = action {
+                    self.cal.query = text;
+                    cal_changed = true;
+                }
+            }
+            if self.view.zt_button(cx, ids!(cal_reset)).clicked(actions) {
+                self.cal = CalendarFilter {
+                    open: self.cal.open,
+                    ..CalendarFilter::default()
+                };
+                self.view
+                    .zt_input(cx, ids!(cal_search.input))
+                    .set_text(cx, "");
+                cal_changed = true;
+            }
+            if cal_changed {
+                self.sync_calendar_controls(cx);
+                self.sync_board(cx);
             }
             if self.view.zt_button(cx, ids!(cal_toggle)).clicked(actions) {
                 self.mobile_calendar = !self.mobile_calendar;

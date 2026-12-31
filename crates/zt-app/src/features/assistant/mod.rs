@@ -107,6 +107,8 @@ pub struct Assistant {
     pub pending_reads: Vec<PendingRead>,
     /// Looks at the waiting reads often even when nothing else happens on the page.
     pub read_tick: Timer,
+    /// `screenshot_chart` calls waiting for the next frame.
+    pub shots: Vec<PendingShot>,
     /// Educational disclaimer inserted once per analysis session.
     pub disclaimer_shown: bool,
 }
@@ -118,6 +120,17 @@ pub struct PendingRead {
     pub command: Command,
     pub symbol: String,
     pub needed: Vec<zt_core::market::Timeframe>,
+    pub started_at: f64,
+}
+
+/// A `screenshot_chart` call waiting for the next presented frame.
+pub struct PendingShot {
+    /// `"mcp:<u64>"`.
+    pub id: String,
+    pub capture: makepad_widgets::makepad_platform::screen_capture::FrameCapture,
+    /// The chart's area in layout points, and device pixels per point.
+    pub crop: Rect,
+    pub dpi: f64,
     pub started_at: f64,
 }
 
@@ -156,6 +169,7 @@ impl Default for Assistant {
             candle_cache: Default::default(),
             pending_reads: Vec::new(),
             read_tick: Timer::default(),
+            shots: Vec::new(),
             disclaimer_shown: false,
         }
     }

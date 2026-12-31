@@ -830,6 +830,12 @@ impl ChartPane {
         busy
     }
 
+    pub fn dpi(&self, cx: &mut Cx) -> f64 {
+        let mut dpi = 1.0;
+        self.with_chart(cx, |_, chart| dpi = chart.dpi());
+        dpi
+    }
+
     pub fn plot_rect(&self, cx: &mut Cx) -> Rect {
         let mut r = Rect::default();
         self.with_chart(cx, |_, chart| r = chart.plot_rect());

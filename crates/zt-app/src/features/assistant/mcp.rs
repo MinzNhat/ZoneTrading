@@ -317,6 +317,18 @@ impl McpLink {
         }
     }
 
+    /// An answer with pictures (base64 PNG), sent ahead of its text.
+    pub fn answer_with_images(
+        &mut self,
+        cx: &mut Cx,
+        id: u64,
+        text: &str,
+        images: &[(String, String)],
+    ) {
+        self.send_images(cx, id, images);
+        self.answer(cx, id, text, false);
+    }
+
     /// Logs when execution begins for a received MCP call.
     pub fn mark_started(&self, id: u64) {
         let now = Cx::monotonic_now();

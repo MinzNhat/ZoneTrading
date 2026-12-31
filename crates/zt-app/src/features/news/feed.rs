@@ -121,6 +121,8 @@ pub struct NewsItem {
     pub breaking: bool,
     pub tickers: Vec<String>,
     pub published_secs: i64,
+    /// The article's picture as the feed gives it (`https://` only); empty when none.
+    pub image: String,
 }
 
 /// Parses Tree News (`news.treeofalpha.com/api/news`) JSON array.
@@ -163,6 +165,11 @@ pub fn parse_tree_news(body: &[u8]) -> Vec<NewsItem> {
             .filter(|s| !s.is_empty())
             .unwrap_or("Tree News")
             .to_string();
+        let image = ["image", "imageUrl", "icon"]
+            .iter()
+            .find_map(|key| raw.get(*key).and_then(Value::as_str))
+            .map(sanitize_image_url)
+            .unwrap_or_default();
         let time_ms = raw.get("time").and_then(Value::as_i64).unwrap_or(0);
         let published_secs = if time_ms > 10_000_000_000 {
             time_ms / 1000
@@ -208,6 +215,7 @@ pub fn parse_tree_news(body: &[u8]) -> Vec<NewsItem> {
             breaking,
             tickers,
             published_secs,
+            image,
         });
     }
     out
@@ -241,6 +249,7 @@ pub fn parse_rss(body: &[u8], source: NewsSource) -> Vec<NewsItem> {
         let url = extract_xml_tag(block, "link")
             .map(|s| sanitize_news_url(&decode_entities(s.trim())))
             .unwrap_or_default();
+        let image = rss_image(block, &raw_desc);
         let pub_date = extract_xml_tag(block, "pubDate").unwrap_or_default();
         let published_secs = parse_rfc2822(&pub_date).unwrap_or(0);
         let guid = extract_xml_tag(block, "guid").unwrap_or_else(|| url.clone());
@@ -264,6 +273,7 @@ pub fn parse_rss(body: &[u8], source: NewsSource) -> Vec<NewsItem> {
             breaking,
             tickers,
             published_secs,
+            image,
         });
         if out.len() >= 60 {
             break;
@@ -497,6 +507,64 @@ fn extract_tickers(title: &str) -> Vec<String> {
     out
 }
 
+/// Only an `https://` picture address from an untrusted feed, at most 1000 characters.
+pub fn sanitize_image_url(raw: &str) -> String {
+    let url = decode_entities(raw.trim());
+    let ok = url.len() <= 1000
+        && url.starts_with("https://")
+        && !url
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '<');
+    if ok {
+        url
+    } else {
+        String::new()
+    }
+}
+
+/// The `url="..."` of the first tag named `tag` in `block`.
+fn tag_url(block: &str, tag: &str) -> Option<String> {
+    let start = block.find(&format!("<{tag}"))?;
+    let rest = &block[start..];
+    let end = rest.find('>').unwrap_or(rest.len());
+    let head = &rest[..end];
+    let at = head.find("url=")?;
+    let quoted = &head[at + 4..];
+    let quote = quoted.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+    let inner = &quoted[1..];
+    let close = inner.find(quote)?;
+    Some(inner[..close].to_string())
+}
+
+/// A feed item's picture: media content or thumbnail, an image enclosure, or the first
+/// picture of its description.
+fn rss_image(block: &str, raw_desc: &str) -> String {
+    let enclosure = block.find("<enclosure").and_then(|at| {
+        let head = &block[at..];
+        let head = &head[..head.find('>').unwrap_or(head.len())];
+        head.contains("image/")
+            .then(|| tag_url(head, "enclosure"))
+            .flatten()
+    });
+    let from_desc = || {
+        let desc = decode_entities(raw_desc);
+        let at = desc.find("<img")?;
+        let rest = &desc[at..];
+        let src = rest.find("src=")?;
+        let quoted = &rest[src + 4..];
+        let quote = quoted.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let inner = &quoted[1..];
+        let close = inner.find(quote)?;
+        Some(inner[..close].to_string())
+    };
+    tag_url(block, "media:content")
+        .or_else(|| tag_url(block, "media:thumbnail"))
+        .or(enclosure)
+        .or_else(from_desc)
+        .map(|url| sanitize_image_url(&url))
+        .unwrap_or_default()
+}
+
 fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}");
     let start = block.find(&open)?;
@@ -675,6 +743,23 @@ mod tests {
         );
         assert_eq!(calendar_currencies_for_symbol("DE40"), vec!["EUR"]);
         assert!(calendar_currencies_for_symbol("vn-stock:FPT").is_empty());
+    }
+
+    #[test]
+    fn a_feed_item_picture_is_read_and_only_https_kept() {
+        let item = r#"<item><title>Gold up</title><media:content url="https://img.example/a.jpg" medium="image"/></item>"#;
+        assert_eq!(rss_image(item, ""), "https://img.example/a.jpg");
+        let enclosure =
+            r#"<item><enclosure url='https://img.example/b.png' type='image/png'/></item>"#;
+        assert_eq!(rss_image(enclosure, ""), "https://img.example/b.png");
+        let desc = r#"&lt;img src="https://img.example/c.webp"&gt; text"#;
+        assert_eq!(
+            rss_image("<item></item>", desc),
+            "https://img.example/c.webp"
+        );
+        let plain = r#"<item><media:thumbnail url="http://img.example/d.jpg"/></item>"#;
+        assert_eq!(rss_image(plain, ""), "");
+        assert_eq!(sanitize_image_url("javascript:alert(1)"), "");
     }
 
     #[test]

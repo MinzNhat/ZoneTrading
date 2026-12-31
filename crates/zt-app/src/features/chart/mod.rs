@@ -523,6 +523,11 @@ impl CandleChart {
         self.gesture != gestures::Gesture::None || self.level_drag.is_some() || self.board.is_busy()
     }
 
+    /// Device pixels per layout point, as of the last paint.
+    pub fn dpi(&self) -> f64 {
+        self.dpi.max(1.0)
+    }
+
     /// The visible candle plot rect in window coordinates.
     pub fn plot_rect(&self) -> Rect {
         self.plot
