@@ -120,7 +120,21 @@ pub struct PendingRead {
     pub command: Command,
     pub symbol: String,
     pub needed: Vec<zt_core::market::Timeframe>,
+    /// Timeframes whose fetch ended without candles: the source does not have them.
+    pub failed: Vec<zt_core::market::Timeframe>,
     pub started_at: f64,
+}
+
+/// While on, Zoni's chat and pointers are left out of the drawn frame, so a chart picture
+/// shows the chart alone.
+#[derive(Default)]
+pub struct ShotVeil {
+    pub on: bool,
+}
+
+/// Whether Zoni's own surfaces are left out of this frame.
+pub fn veiled(cx: &mut Cx) -> bool {
+    cx.global::<ShotVeil>().on
 }
 
 /// A `screenshot_chart` call waiting for the next presented frame.

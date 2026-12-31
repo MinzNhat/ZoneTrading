@@ -354,10 +354,15 @@ impl DrawMotion {
     ) {
         match stroke.stage {
             StrokeStage::DragTp => {
+                // Straight up or down from the entry line, where the target knob starts.
                 let tp = stroke.tp_px.unwrap_or(stroke.end_px);
+                let grab = DVec2 {
+                    x: tp.x,
+                    y: stroke.start_px.y,
+                };
                 let t = ((ctx.now - stroke.stage_began) / HANDLE_DRAG_SECS).clamp(0.0, 1.0);
                 let eased = ease_out_cubic(t);
-                let pos = lerp_pt(stroke.start_px, tp, eased);
+                let pos = lerp_pt(grab, tp, eased);
                 if stroke.slot == 0 {
                     *ctx.lead_pos = pos;
                 }
@@ -376,11 +381,24 @@ impl DrawMotion {
                 }
             }
             StrokeStage::DragSl => {
+                // The target is let go first; the cursor moves to the stop knob on the entry
+                // line, presses it and pulls it straight to the stop.
                 let sl = stroke.sl_px.unwrap_or(stroke.start_px);
                 let from = stroke.tp_px.unwrap_or(stroke.start_px);
-                let t = ((ctx.now - stroke.stage_began) / HANDLE_DRAG_SECS).clamp(0.0, 1.0);
-                let eased = ease_out_cubic(t);
-                let pos = lerp_pt(from, sl, eased);
+                let grab = DVec2 {
+                    x: sl.x,
+                    y: stroke.start_px.y,
+                };
+                let total = HANDLE_DRAG_SECS * (1.0 + SL_MOVE_SHARE);
+                let t = ((ctx.now - stroke.stage_began) / total).clamp(0.0, 1.0);
+                let split = SL_MOVE_SHARE / (1.0 + SL_MOVE_SHARE);
+                let (pos, eased, press) = if t < split {
+                    let move_t = ease_out_cubic(t / split);
+                    (lerp_pt(from, grab, move_t), 0.0, 0.0)
+                } else {
+                    let drag_t = ease_out_cubic((t - split) / (1.0 - split));
+                    (lerp_pt(grab, sl, drag_t), drag_t, 0.25)
+                };
                 if stroke.slot == 0 {
                     *ctx.lead_pos = pos;
                 }
@@ -389,7 +407,7 @@ impl DrawMotion {
                 ctx.cursors.push(CursorLook {
                     at: pos,
                     label: cursor_name(stroke.slot),
-                    press: 0.25,
+                    press,
                     shown: 1.0,
                     ..CursorLook::default()
                 });

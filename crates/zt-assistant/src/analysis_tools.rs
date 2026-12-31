@@ -201,6 +201,9 @@ pub fn finish_tool_drawing(
     // A ray or an extended line already runs on by itself: capping it at the newest bar
     // would turn it into a plain trendline, so it is extended only when asked.
     let runs_on = matches!(tool.as_str(), "ray" | "extended" | "horizontal-ray");
+    if matches!(tool.as_str(), "ray" | "extended") {
+        built.set("toolId", tool.as_str());
+    }
     if built.supports_current_bar_extension() {
         match extend_bars {
             Some(0) => {}

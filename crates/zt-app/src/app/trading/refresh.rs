@@ -1,6 +1,7 @@
 //! Refreshing trading panels, account summary, and connector notices.
 use crate::app::{App, BottomTab, QuickTradePlace};
 use crate::features::{
+    news::NewsPageWidgetRefExt,
     replay::ReplayBarWidgetRefExt,
     trading::{slider::LotSliderWidgetRefExt, Side, TradeTicketWidgetRefExt, Wants},
 };
@@ -19,6 +20,12 @@ use zt_application::format::*;
 impl App {
     pub(in crate::app) fn refresh_trading(&mut self, cx: &mut Cx) {
         let locale = self.locale;
+        if self.page == Page::News {
+            // The calendar often arrives after the page opened: hand the page the new copy.
+            self.ui
+                .news_page(cx, ids!(news_page))
+                .show(cx, true, locale, &self.trading.news);
+        }
         let text = |message| locale.text(message);
         let lists = self.panels.bottom_open && self.panels.bottom_tab != BottomTab::Replay;
         let place = self.place(cx);

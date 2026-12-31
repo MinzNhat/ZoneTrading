@@ -103,6 +103,8 @@ pub fn check_item_keys(item: &Value) -> Result<(), String> {
         "toolOptions",
         "positionSettings",
         "rectangleSettings",
+        "alert",
+        "alertMessage",
     ];
     let unknown: Vec<&str> = map
         .keys()
@@ -578,7 +580,7 @@ pub fn check_update(
     band: Option<(f64, f64)>,
     times: Option<(f64, f64)>,
 ) -> Result<(), String> {
-    const ALLOWED: [&str; 38] = [
+    const ALLOWED: [&str; 41] = [
         "price",
         "price2",
         "time",
@@ -617,6 +619,9 @@ pub fn check_update(
         "entryLabel",
         "stopLabel",
         "targetLabel",
+        "alert",
+        "alertEnabled",
+        "alertMessage",
     ];
     if fields.is_empty() {
         return Err("no fields to change".into());

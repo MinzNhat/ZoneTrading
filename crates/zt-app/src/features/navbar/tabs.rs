@@ -424,18 +424,21 @@ impl Widget for WorkspaceTabs {
         self.drawn_at = outer.pos;
         let look = Theme::current(cx).palette();
         let count = self.tabs.len().max(1) as f64;
-        let gaps = self.gap * (count - 1.0);
+        // Neighbouring tabs share one curved foot, so the step between them is a foot
+        // shorter than a tab, the same room as between the first tab and the button before it.
+        let gaps = (self.gap - FOOT) * (count - 1.0);
         let room = (outer.size.x - TRAIL - self.add_size).max(0.0);
         // Without tabs the workspace menu lists them all.
         let shows_tabs = !self.compact && room >= MIN_ROOM;
         let room = if shows_tabs { room } else { 0.0 };
         let trail = if shows_tabs { TRAIL } else { 0.0 };
         let tab = ((room - gaps) / count).clamp(self.min_tab_width.min(room), self.tab_width);
+        let step = tab + self.gap - FOOT;
         let content = tab * count + gaps;
         let shown = content.min(room);
         self.max_scroll = content - shown;
         if std::mem::take(&mut self.reveal) {
-            let left = (tab + self.gap) * self.active as f64;
+            let left = step * self.active as f64;
             self.scroll = self.scroll.min(left).max(left + tab - shown);
         }
         self.scroll = self.scroll.clamp(0.0, self.max_scroll);
@@ -458,8 +461,20 @@ impl Widget for WorkspaceTabs {
         self.paint.layer(cx);
         let top = outer.size.y - self.tab_height;
         let drawn = if shows_tabs { self.tabs.len() } else { 0 };
-        for index in 0..drawn {
-            let left = (tab + self.gap) * index as f64 - self.scroll;
+        // Plain tabs first, then the pointed one, then the selected one on top: a pointed tab
+        // shows whole over its plain neighbours but stays under the selected tab's foot.
+        // Spots follow the same order, and the last one listed wins a press.
+        let pointed = match self.pointed {
+            Some(Part::Tab(i) | Part::Close(i)) if i != self.active => Some(i),
+            _ => None,
+        };
+        let order = (0..drawn)
+            .filter(|i| *i != self.active && Some(*i) != pointed)
+            .chain(pointed.filter(|i| *i < drawn))
+            .chain((self.active < drawn).then_some(self.active));
+        let order: Vec<usize> = order.collect();
+        for index in order {
+            let left = step * index as f64 - self.scroll;
             if left + tab < 0.0 || left > shown {
                 continue;
             }

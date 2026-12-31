@@ -195,6 +195,10 @@ impl Tool {
         let kind = drawing.word("type")?;
         let id = match kind {
             "trendline" if flag("measure") => "measure",
+            // A ray or extended line capped at the newest bar keeps the tool it was made with.
+            "trendline" if matches!(drawing.word("toolId"), Some("ray" | "extended")) => {
+                drawing.word("toolId").unwrap_or(kind)
+            }
             "trendline" if flag("extendLeft") && flag("extendRight") => "extended",
             "trendline" if flag("extendRight") => "ray",
             "position" if drawing.word("side") == Some("short") => "short-position",

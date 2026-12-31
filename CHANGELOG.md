@@ -6,6 +6,31 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.18] - 2027-01-01
+
+### Added
+- News route: an economic calendar month view (button in the calendar's header): a wall-calendar grid with a dot per event by impact; pick a day to list only its events; arrows move between months.
+- News route: the calendar's filter button now sits in the calendar's own header, and its filter row opens inside the calendar card.
+
+### Changed
+- News route reads like a newspaper page: a lead story with a large picture and headline, then stories split by hairlines with a time column, a kicker line, two-line headlines and a small picture on the right.
+- Workspace tabs share one curved foot with their neighbour; a hovered tab shows whole over plain tabs but stays under the selected tab.
+- Zoni drags a position's target and stop straight up or down from the box's middle, lets go of the target and moves to the stop before pulling it.
+- Zoni's chat shrinks into the round Zoni when it folds and grows out of it when it opens; a closed chat comes back as the round Zoni while Zoni works.
+
+### Fixed
+- The calendar filter button did nothing.
+- The news route's calendar stayed empty when it arrived after the page had opened.
+- Zoni's chat did not reopen after an MCP chat's reply when the chat went on waiting for the next message.
+- MCP `delete_workspace` said "Done" while the workspace was still being saved and stayed; it now says what happened.
+- MCP `draw` refused `alert` and `alertMessage` on levels and trendlines.
+- MCP `position_status` was always empty for saved Position plans.
+- MCP `screenshot_chart` no longer shows Zoni's chat or pointers.
+- MCP reads with a chart number that is not open now fail instead of reading another chart.
+- MCP `get_candles` reports timeframes the source does not have within seconds instead of waiting 30 s.
+- MCP `get_calendar` refuses an unknown `min_impact`; its description says the feed has no actual figures.
+- Rays and extended lines drawn by Zoni are read back as ray and extended, not trendline.
+
 ## [1.0.17] - 2027-01-01
 
 ### Added

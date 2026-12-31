@@ -10,10 +10,14 @@ impl App {
             .mcp_reply_unfold
             .is_event(event)
             .is_some()
-            && self.zoni.ai_run.is_none()
         {
-            // Reason (b): 8s after send_message with no further steps.
-            self.unfold_panel(cx, UnfoldReason::QuietAfterReply);
+            if self.zoni.ai_run.is_none() {
+                // Reason (b): a while after send_message with no further steps.
+                self.unfold_panel(cx, UnfoldReason::QuietAfterReply);
+            } else {
+                // Zoni is still tidying up after its steps: look again shortly.
+                self.zoni.assistant.mcp_reply_unfold = cx.start_timeout(1.0);
+            }
         }
         let link = self.zoni.assistant.mcp_link.clone();
         self.zoni
@@ -88,8 +92,13 @@ impl App {
                 .answer(cx, call.id, "Shown in the app's Zoni chat.", false);
             return;
         }
-        cx.stop_timer(self.zoni.assistant.mcp_reply_unfold);
-        match tools::parse(&call.name, &call.arguments) {
+        // Only a change on screen keeps the chat folded: reads (the chat waiting for the
+        // person's next message, looking at the state) leave the reopening as it was.
+        let parsed = tools::parse(&call.name, &call.arguments);
+        if parsed.as_ref().is_ok_and(|command| !command.is_read_only()) {
+            cx.stop_timer(self.zoni.assistant.mcp_reply_unfold);
+        }
+        match parsed {
             Err(why) => {
                 let why = format!("Not done: {why}.");
                 self.zoni.assistant.mcp.answer(cx, call.id, &why, true);

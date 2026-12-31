@@ -225,6 +225,10 @@ impl App {
         cx.hide_text_ime();
         cx.stop_timer(self.zoni.assistant.mcp_reply_unfold);
         let panel = self.ui.assistant_panel(cx, ids!(assistant));
+        // Zoni always shows where it is: a closed chat comes back as the round Zoni.
+        if !panel.is_open() {
+            panel.open_small(cx);
+        }
         // Already moving (or lingering/tidying/ending): keep the panel folded and append steps.
         if let Some(run) = self.zoni.ai_run.as_mut() {
             run.steps.extend(changes);
