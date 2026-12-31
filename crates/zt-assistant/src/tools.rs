@@ -234,6 +234,11 @@ pub enum Command {
         /// Adds swings, breaks, gaps and liquidity to the snapshot.
         include_structure: bool,
     },
+    /// A picture of one chart as it is on screen now (only the chart, no account panels).
+    ScreenshotChart {
+        /// The chart, counted from 0; `None` is the active chart.
+        chart: Option<usize>,
+    },
     /// Read-only order flow (buy/sell volume, delta, POC per bar) from loaded footprints.
     GetOrderFlow {
         /// The chart, counted from 0; `None` is the active chart.
@@ -313,6 +318,7 @@ impl Command {
                 | Self::GetMarketStructure { .. }
                 | Self::GetCalendar { .. }
                 | Self::GetOrderFlow { .. }
+                | Self::ScreenshotChart { .. }
         )
     }
 
@@ -333,6 +339,7 @@ impl Command {
             | Self::GetChartContext { chart, .. }
             | Self::GetMarketStructure { chart, .. }
             | Self::GetOrderFlow { chart, .. }
+            | Self::ScreenshotChart { chart }
             | Self::Draw { chart, .. }
             | Self::UpdateDrawing { chart, .. }
             | Self::DeleteDrawings { chart, .. }
@@ -572,6 +579,10 @@ impl Command {
             Self::GetChartContext { chart, .. } => say(
                 format!("Read chart context{}", on(chart)),
                 format!("Đọc ngữ cảnh chart{}", on(chart)),
+            ),
+            Self::ScreenshotChart { chart } => say(
+                format!("Take a picture of the chart{}", on(chart)),
+                format!("Chụp ảnh chart{}", on(chart)),
             ),
             Self::GetOrderFlow { chart, .. } => say(
                 format!("Read order flow{}", on(chart)),
@@ -895,6 +906,11 @@ pub fn specs() -> Vec<ToolSpec> {
                 }),
                 &[],
             ),
+        },
+        ToolSpec {
+            name: "screenshot_chart",
+            description: "A PNG picture of one chart exactly as it is on screen now (candles, indicators, drawings, price and time axes; never the account, positions or other panels). Use it to check that drawings are clean and labels do not overlap after a draw call. MCP only; read-only.",
+            schema: object(json!({ "chart": chart_field() }), &[]),
         },
         ToolSpec {
             name: "get_order_flow",
@@ -1357,6 +1373,9 @@ pub fn parse(name: &str, input: &Value) -> Result<Command, String> {
                 target,
             }
         }
+        "screenshot_chart" => Command::ScreenshotChart {
+            chart: chart(input)?,
+        },
         "get_order_flow" => Command::GetOrderFlow {
             chart: chart(input)?,
             count: whole(input, "count", 60, 1..=200)?,

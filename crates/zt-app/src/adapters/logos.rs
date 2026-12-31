@@ -15,6 +15,9 @@ use std::time::Duration;
 use zt_ui::components::logo_art;
 
 const MAX_LOGO_BYTES: usize = 256 * 1024;
+/// A news picture is fetched from its own address; never kept on the device.
+pub const PICTURE_PREFIX: &str = "url|";
+const MAX_PICTURE_BYTES: usize = 1536 * 1024;
 const MAX_CONCURRENT: usize = 6;
 /// Where the logos are kept on this device.
 const NAMESPACE: &str = "zonetrading-logos-2";
@@ -57,6 +60,10 @@ impl LogoLoader {
             }
         }
         for key in logo_art::take_pending(cx) {
+            if key.starts_with(PICTURE_PREFIX) {
+                self.queue.push_back(key);
+                continue;
+            }
             let id = cx.storage(NAMESPACE).get(cx, &disk_key(&key));
             self.reading.insert(id, key);
         }
@@ -81,7 +88,16 @@ impl LogoLoader {
                 }
                 HttpEvent::Done { status } => {
                     if let Some((key, body)) = self.active.remove(&call) {
-                        if (200..300).contains(&status) {
+                        if key.starts_with(PICTURE_PREFIX) {
+                            // Shown once it decodes; anything else is not asked again.
+                            match decode_image_from_data(&body) {
+                                Ok(image) if (200..300).contains(&status) => {
+                                    let texture = image.into_new_texture(cx);
+                                    logo_art::store(cx, key, texture);
+                                }
+                                _ => logo_art::mark_missing(cx, key),
+                            }
+                        } else if (200..300).contains(&status) {
                             if let Ok(image) = decode_image_from_data(&body) {
                                 let texture = image.into_new_texture(cx);
                                 keep(cx, &key, &body);
@@ -102,7 +118,10 @@ impl LogoLoader {
                 }
                 HttpEvent::Failed(_) => {
                     if let Some((key, _)) = self.active.remove(&call) {
-                        logo_art::unmark_requested(cx, &key);
+                        match key.starts_with(PICTURE_PREFIX) {
+                            true => logo_art::mark_missing(cx, key),
+                            false => logo_art::unmark_requested(cx, &key),
+                        }
                     }
                     self.pump(cx);
                 }
@@ -116,6 +135,13 @@ impl LogoLoader {
             let Some(key) = self.queue.pop_back() else {
                 break;
             };
+            if let Some(address) = key.strip_prefix(PICTURE_PREFIX) {
+                let mut call = HttpCall::get(address.to_string(), MAX_PICTURE_BYTES);
+                call.idle = Duration::from_secs(12);
+                let id = self.transport.start(cx, call);
+                self.active.insert(id, (key, Vec::new()));
+                continue;
+            }
             let url = self.logo_url(&key);
             let mut call = HttpCall::get(url, MAX_LOGO_BYTES);
             call.idle = Duration::from_secs(12);

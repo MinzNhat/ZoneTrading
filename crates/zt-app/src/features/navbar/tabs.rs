@@ -266,15 +266,17 @@ impl WorkspaceTabs {
             self.paint.picture(cx, &svg, at.size, at);
             self.paint.layer(cx);
         } else if matches!(self.pointed, Some(Part::Tab(i) | Part::Close(i)) if i == index) {
-            let pill_h = 26.0;
-            let place = rect(
-                at.pos.x + FOOT,
-                middle - pill_h * 0.5,
-                (at.size.x - FOOT * 2.0).max(0.0),
-                pill_h,
-            );
-            self.paint
-                .face(cx, place, alpha(look.foreground, 0.06), 6.0);
+            // The same curved frame as the selected tab, half as strong.
+            let mix = |from: Rgba, to: Rgba, amount: f64| -> Rgba {
+                let one =
+                    |i: usize| (from[i] as f64 + (to[i] as f64 - from[i] as f64) * amount) as f32;
+                [one(0), one(1), one(2), 1.0]
+            };
+            let fill = mix(look.bar, look.surface, 0.55);
+            let line = mix(look.bar, look.border, 0.7);
+            let svg = tab_svg(at.size.x, at.size.y, fill, line);
+            self.paint.picture(cx, &svg, at.size, at);
+            self.paint.layer(cx);
         }
         let dot = rect(at.pos.x + self.inset, middle - 2.0, 4.0, 4.0);
         let state = self.states.get(index).copied().unwrap_or_default();

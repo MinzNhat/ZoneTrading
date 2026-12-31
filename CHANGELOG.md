@@ -6,6 +6,18 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.17] - 2027-01-01
+
+### Added
+- MCP `screenshot_chart`: a PNG of one chart (plot, price and time axes) exactly as it is on screen, never other panels. Desktop and Android; the web build answers that it cannot take one.
+- News route: economic calendar search and a filter row you can open and close (impact, currencies, reset, shown/total count).
+- News route: pictures for news cards from the feed itself (https only); cards without one show the source's initials instead of a third-party logo.
+
+### Changed
+- News cards and calendar rows are drawn only while visible, so long lists scroll smoothly.
+- A hovered workspace tab shows the same curved frame as the selected tab.
+- Zoni's cursor loads older candles before drawing at a time not yet loaded, and pans again if the drawing is still off screen, so marks no longer jump to the chart's left edge.
+
 ## [1.0.16] - 2026-12-31
 
 ### Added

@@ -249,6 +249,45 @@ impl App {
                     return;
                 }
             }
+            Command::ScreenshotChart { .. } => {
+                if !id.starts_with("mcp:") {
+                    let why = "Chart pictures go to an MCP chat only.".to_string();
+                    self.answer_read_call(cx, &id, why, true);
+                    return;
+                }
+                let place = self.command_place(cx, &command);
+                let (mut plot, mut dpi) = (Rect::default(), 1.0);
+                self.with_pane(cx, place, |cx, pane| {
+                    plot = pane.plot_rect(cx);
+                    dpi = pane.dpi(cx);
+                });
+                if plot.size.x < 20.0 || plot.size.y < 20.0 {
+                    self.answer_read_call(cx, &id, "That chart is not on screen.".into(), true);
+                    return;
+                }
+                // The plot with its price axis on the right and time axis below.
+                let crop = Rect {
+                    pos: plot.pos,
+                    size: dvec2(plot.size.x + SHOT_PRICE_AXIS, plot.size.y + SHOT_TIME_AXIS),
+                };
+                if self.zoni.assistant.pending_reads.is_empty()
+                    && self.zoni.assistant.shots.is_empty()
+                {
+                    self.zoni.assistant.read_tick = cx.start_interval(0.25);
+                }
+                let capture = cx.capture_next_frame();
+                self.zoni
+                    .assistant
+                    .shots
+                    .push(crate::features::assistant::PendingShot {
+                        id,
+                        capture,
+                        crop,
+                        dpi,
+                        started_at: now,
+                    });
+                return;
+            }
             Command::GetMarketStructure {
                 timeframe,
                 timeframes,
@@ -313,7 +352,49 @@ impl App {
         self.answer_read_call(cx, &id, state, false);
     }
 
+    /// Finishes `screenshot_chart` calls whose frame has been captured.
+    fn poll_shots(&mut self, cx: &mut Cx) {
+        let now = Cx::monotonic_now();
+        for shot in std::mem::take(&mut self.zoni.assistant.shots) {
+            let outcome = match shot.capture.take() {
+                Some(result) => result.and_then(|png| crop_png(&png, shot.crop, shot.dpi)),
+                None if now - shot.started_at > SHOT_WAIT_SECS => {
+                    cx.cancel_frame_capture(shot.capture.request_id());
+                    Err("This app cannot take a picture of its window here.".into())
+                }
+                None => {
+                    self.zoni.assistant.shots.push(shot);
+                    continue;
+                }
+            };
+            let Some(call) = shot
+                .id
+                .strip_prefix("mcp:")
+                .and_then(|one| one.parse::<u64>().ok())
+            else {
+                continue;
+            };
+            match outcome {
+                Ok(png) => {
+                    let images = [("image/png".to_string(), zt_assistant::base64(&png))];
+                    let text = "A picture of the chart as it is on screen now.";
+                    self.zoni
+                        .assistant
+                        .mcp
+                        .answer_with_images(cx, call, text, &images);
+                }
+                Err(why) => self.zoni.assistant.mcp.answer(cx, call, &why, true),
+            }
+        }
+    }
+
     pub(super) fn poll_pending_reads(&mut self, cx: &mut Cx) {
+        if !self.zoni.assistant.shots.is_empty() {
+            self.poll_shots(cx);
+        }
+        if self.zoni.assistant.pending_reads.is_empty() && !self.zoni.assistant.shots.is_empty() {
+            return;
+        }
         if self.zoni.assistant.pending_reads.is_empty() {
             cx.stop_timer(self.zoni.assistant.read_tick);
             return;
@@ -868,6 +949,40 @@ fn position_status(
         "last_price": done.last.map(|(price, _)| price),
         "last_time": done.last.map(|(_, at)| at as i64),
     }))
+}
+
+/// Room below and beside the plot kept in a chart picture: the time and price axes.
+const SHOT_PRICE_AXIS: f64 = 72.0;
+const SHOT_TIME_AXIS: f64 = 26.0;
+/// How long a picture may wait for its frame.
+const SHOT_WAIT_SECS: f64 = 5.0;
+/// Wider pictures are halved: plenty for a chat to read, and small to send.
+const SHOT_MOST_WIDTH: usize = 1600;
+
+/// Cuts the chart's area (layout points times `dpi`) out of a window PNG, as PNG.
+fn crop_png(png: &[u8], crop: Rect, dpi: f64) -> Result<Vec<u8>, String> {
+    let image = makepad_widgets::image_cache::decode_image_from_data(png)
+        .map_err(|_| "The window picture could not be read.".to_string())?;
+    let (width, height) = (image.width, image.height);
+    let px = |v: f64, most: usize| ((v * dpi).round().max(0.0) as usize).min(most);
+    let (x0, y0) = (px(crop.pos.x, width), px(crop.pos.y, height));
+    let (x1, y1) = (
+        px(crop.pos.x + crop.size.x, width),
+        px(crop.pos.y + crop.size.y, height),
+    );
+    if x1 <= x0 + 8 || y1 <= y0 + 8 {
+        return Err("The chart is outside the window picture.".into());
+    }
+    let step = if x1 - x0 > SHOT_MOST_WIDTH { 2 } else { 1 };
+    let (w, h) = ((x1 - x0) / step, (y1 - y0) / step);
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for row in 0..h {
+        for col in 0..w {
+            let pixel = image.data[(y0 + row * step) * width + x0 + col * step];
+            rgba.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8, 255]);
+        }
+    }
+    Cx::encode_rgba_as_png(w as u32, h as u32, &rgba)
 }
 
 #[cfg(test)]
