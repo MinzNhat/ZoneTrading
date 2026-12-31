@@ -87,7 +87,7 @@ fn words(b: &mut Builder<'_, '_>, zone: Zone, place: &str) {
             text,
             at,
             align: (side, above),
-            size: b.drawing.within("fontSize", 12.0, 6.0, 72.0),
+            size: b.drawing.within("fontSize", 8.0, 6.0, 72.0),
             bold: b.drawing.flag("bold", false),
             colour,
             card: None,
@@ -365,7 +365,7 @@ fn neckline(b: &mut Builder<'_, '_>, points: &[Pt], pen: Pen) {
 
 fn pattern_labels(b: &mut Builder<'_, '_>, points: &[Pt], pattern: Pattern) {
     let colour = b.drawing.colour("textColor").unwrap_or(b.drawing.ink());
-    let size = b.drawing.within("fontSize", 12.0, 6.0, 72.0);
+    let size = b.drawing.within("fontSize", 8.0, 6.0, 72.0);
     for (index, (at, text)) in points.iter().zip(pattern.labels()).enumerate() {
         let before = points[index.saturating_sub(1)];
         let after = points[(index + 1).min(points.len() - 1)];
@@ -427,7 +427,7 @@ fn wrapped(b: &mut Builder<'_, '_>, text: &str, size: f64) -> Vec<String> {
 
 pub fn text(b: &mut Builder<'_, '_>) -> Option<()> {
     let at = b.anchor(TimeKey::First)?;
-    let size = b.drawing.within("fontSize", 14.0, 6.0, 96.0);
+    let size = b.drawing.within("fontSize", 8.0, 6.0, 96.0);
     let bold = b.drawing.flag("bold", false);
     let raw_words = b.drawing.word("text").unwrap_or("");
     let is_empty = raw_words.is_empty();
@@ -566,7 +566,7 @@ pub fn note(b: &mut Builder<'_, '_>, priced: bool) -> Option<()> {
     } else {
         own.clone()
     };
-    let size = b.drawing.within("fontSize", 12.0, 6.0, 72.0);
+    let size = b.drawing.within("fontSize", 8.0, 6.0, 72.0);
     let bold = b.drawing.flag("bold", false);
     let lines = wrapped(b, &words, size);
     let padding = b.drawing.number(&setting("padding"));

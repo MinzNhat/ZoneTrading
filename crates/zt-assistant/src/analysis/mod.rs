@@ -33,7 +33,7 @@ pub const MAX_DRAW_ITEMS: usize = 20;
 /// Cache lifetime for fetched analysis candles (seconds) to avoid redundant Worker requests.
 pub const ANALYSIS_CACHE_TTL_SECS: f64 = 60.0;
 /// Default Zoni font size (px) for text tools and drawing labels.
-pub const DEFAULT_ZONI_FONT_SIZE: f64 = 7.0;
+pub const DEFAULT_ZONI_FONT_SIZE: f64 = 8.0;
 /// Default "Extend from current bar" offset for Zoni drawings that support it.
 pub const DEFAULT_ZONI_EXTEND_BARS: u32 = 15;
 /// Maximum future bars beyond the newest candle that Zoni may anchor to.

@@ -9,8 +9,8 @@ mod schema;
 pub use levels::{add_level, drop_level, level_lists, level_of};
 
 use crate::drawings::{
-    build::set_path, fibonacci, number, options, position, shape::path_of, write_colour, Drawing,
-    Kind,
+    build::set_path, fibonacci, number, options, position, position_levels, shape::path_of,
+    write_colour, Drawing, Kind,
 };
 pub use crate::setting_rows::{Held, Part, Row};
 use rows::{is_part, limits, rows_of, value_of};
@@ -139,7 +139,11 @@ pub fn stored(path: &str, held: &Held) -> Value {
             let byte = |one: &f32| (one * 255.0).round() as u32;
             write_colour(byte(red) << 16 | byte(green) << 8 | byte(blue)).into()
         }
-        Held::Number { value, .. } if is_part(path) => number(value / 100.0),
+        Held::Number { value, .. }
+            if is_part(path) && path.rsplit('/').next() != Some("percent") =>
+        {
+            number(value / 100.0)
+        }
         Held::Number { value, .. } => number(*value),
         Held::Choice { now, .. } => now.clone().into(),
         Held::Words(text) => text.clone().into(),
@@ -161,6 +165,18 @@ fn put_price(drawing: &mut Drawing, path: &str, price: f64) -> bool {
             set_path(drawing, &points);
         }
         return true;
+    }
+    if path == "positionSettings/beTarget/price" {
+        position_levels::move_be_target(drawing, price);
+        return true;
+    }
+    if let Some(rest) = path.strip_prefix("positionSettings/targets/") {
+        if let Some((idx, "price")) = rest.split_once('/') {
+            if let Ok(index) = idx.parse::<usize>() {
+                position_levels::move_partial_target(drawing, index, price);
+                return true;
+            }
+        }
     }
     match path {
         "price" if drawing.kind() == Kind::Position => position::move_entry(drawing, price),
@@ -206,6 +222,12 @@ pub fn put(drawing: &mut Drawing, path: &str, value: Value) {
     if level.is_some() {
         let all = fibonacci::stored(drawing);
         drawing.set_in("fibSettings", "levels", all);
+    }
+    if path.starts_with("positionSettings/beTarget/")
+        && drawing.get("positionSettings/beTarget").is_none()
+    {
+        let base = position_levels::default_be_json(drawing);
+        drawing.set_in("positionSettings", "beTarget", base);
     }
     if path == "color" && drawing.kind().is_fib() {
         drawing.set_in("fibSettings", "trendColor", value.clone());

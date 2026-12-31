@@ -123,6 +123,10 @@ pub enum PriceKey {
     Third,
     Stop,
     Target,
+    /// Break-even trigger level on a position plan.
+    BreakEven,
+    /// Partial take-profit level at index `0..N` on a position plan.
+    PartialTarget(usize),
 }
 
 impl PriceKey {
@@ -133,6 +137,8 @@ impl PriceKey {
             Self::Third => "price3",
             Self::Stop => "stopPrice",
             Self::Target => "targetPrice",
+            Self::BreakEven => "positionSettings/beTarget/price",
+            Self::PartialTarget(_) => "positionSettings/targets",
         }
     }
 }

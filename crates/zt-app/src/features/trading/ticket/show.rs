@@ -582,6 +582,7 @@ impl TradeTicketRef {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn prefill_bracket(
         &self,
         cx: &mut Cx,
@@ -590,6 +591,7 @@ impl TradeTicketRef {
         price: &str,
         stop_loss: &str,
         take_profit: &str,
+        partial_tps: &[(String, f64)],
     ) {
         let Some(mut ticket) = self.borrow_mut() else {
             return;
@@ -600,6 +602,24 @@ impl TradeTicketRef {
         ticket.set_field(cx, ids!(price.input), price);
         ticket.set_field(cx, ids!(stop_loss.input), stop_loss);
         ticket.set_field(cx, ids!(take_profit.input), take_profit);
+        let total_lots = ticket.lots(cx).max(0.01);
+        let mut remaining = total_lots;
+        let mut filled = 0usize;
+        for (tp_price, pct) in partial_tps.iter().take(TARGETS.len()) {
+            let share = ((total_lots * (pct.clamp(1.0, 99.0) / 100.0)) * 100.0).round() / 100.0;
+            let lots = share.max(0.01).min((remaining - 0.01).max(0.0));
+            if lots <= 0.0 {
+                break;
+            }
+            remaining = (remaining - lots).max(0.0);
+            let row = ticket.view.widget(cx, TARGETS[filled]);
+            row.zt_input(cx, ids!(tp_price.input))
+                .set_text(cx, tp_price);
+            row.zt_input(cx, ids!(tp_lots.input))
+                .set_text(cx, &format!("{lots:.2}"));
+            filled += 1;
+        }
+        ticket.targets = filled;
         ticket.refresh(cx);
     }
 }

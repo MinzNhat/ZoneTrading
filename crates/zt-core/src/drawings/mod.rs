@@ -16,6 +16,7 @@ mod options;
 mod pitchforks;
 mod plane;
 mod position;
+pub mod position_levels;
 pub mod presets;
 mod ranges;
 pub mod settings;
@@ -541,11 +542,7 @@ impl Drawing {
 
     /// Current font size of this drawing's text or wave/pattern labels.
     pub fn font_size(&self) -> f64 {
-        let fallback = if self.kind() == Kind::Text {
-            14.0
-        } else {
-            12.0
-        };
+        let fallback = 8.0;
         match self.kind() {
             Kind::InfoLine | Kind::TrendAngle | Kind::HorizontalRay | Kind::CrossLine => self
                 .number("toolOptions/fontSize")

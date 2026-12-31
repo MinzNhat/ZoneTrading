@@ -99,7 +99,7 @@ impl DrawMotion {
                 Self::step_stroke_clicks(stroke, prep, ctx);
                 false
             }
-            StrokeStage::DragTp | StrokeStage::DragSl => {
+            StrokeStage::DragTp | StrokeStage::DragSl | StrokeStage::DragLevels => {
                 Self::step_stroke_handles(stroke, prep, ctx);
                 false
             }
@@ -107,7 +107,13 @@ impl DrawMotion {
                 // A finished shape stays on the chart while the others finish.
                 if !(stroke.slot == 0 && drawn_on_board(prep)) {
                     ctx.secondary_previews.push(if stroke.tp_px.is_some() {
-                        interpolated_position_preview(prep, 1.0, 1.0)
+                        interpolated_position_preview(
+                            prep,
+                            1.0,
+                            1.0,
+                            prep.position_extra_levels.len(),
+                            None,
+                        )
                     } else {
                         interpolated_preview(prep, 1.0)
                     });
@@ -356,7 +362,7 @@ impl DrawMotion {
                     *ctx.lead_pos = pos;
                 }
                 ctx.secondary_previews
-                    .push(interpolated_position_preview(prep, eased, 0.0));
+                    .push(interpolated_position_preview(prep, eased, 0.0, 0, None));
                 ctx.cursors.push(CursorLook {
                     at: pos,
                     label: cursor_name(stroke.slot),
@@ -379,7 +385,7 @@ impl DrawMotion {
                     *ctx.lead_pos = pos;
                 }
                 ctx.secondary_previews
-                    .push(interpolated_position_preview(prep, 1.0, eased));
+                    .push(interpolated_position_preview(prep, 1.0, eased, 0, None));
                 ctx.cursors.push(CursorLook {
                     at: pos,
                     label: cursor_name(stroke.slot),
@@ -388,7 +394,50 @@ impl DrawMotion {
                     ..CursorLook::default()
                 });
                 if t >= 1.0 {
+                    if stroke.level_pxs.is_empty() {
+                        stroke.stage = StrokeStage::Done;
+                    } else {
+                        stroke.from_px = sl;
+                        stroke.level_idx = 0;
+                        stroke.stage = StrokeStage::DragLevels;
+                        stroke.stage_began = ctx.now;
+                    }
+                }
+            }
+            StrokeStage::DragLevels => {
+                let idx = stroke.level_idx;
+                let Some(&target_px) = stroke.level_pxs.get(idx) else {
                     stroke.stage = StrokeStage::Done;
+                    return;
+                };
+                let t =
+                    ((ctx.now - stroke.stage_began) / (HANDLE_DRAG_SECS * 0.85)).clamp(0.0, 1.0);
+                let eased = ease_out_cubic(t);
+                let pos = lerp_pt(stroke.from_px, target_px, eased);
+                if stroke.slot == 0 {
+                    *ctx.lead_pos = pos;
+                }
+                ctx.secondary_previews.push(interpolated_position_preview(
+                    prep,
+                    1.0,
+                    1.0,
+                    idx,
+                    Some(eased),
+                ));
+                ctx.cursors.push(CursorLook {
+                    at: pos,
+                    label: cursor_name(stroke.slot),
+                    press: 0.25,
+                    shown: 1.0,
+                    ..CursorLook::default()
+                });
+                if t >= 1.0 {
+                    stroke.from_px = target_px;
+                    stroke.level_idx += 1;
+                    stroke.stage_began = ctx.now;
+                    if stroke.level_idx >= stroke.level_pxs.len() {
+                        stroke.stage = StrokeStage::Done;
+                    }
                 }
             }
             _ => {}

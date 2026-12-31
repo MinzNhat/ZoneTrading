@@ -1,16 +1,17 @@
 //! Adding, removing, and inspecting fib/channel/pitchfork level lists.
 
 use super::{rows::value_of, schema::levels};
-use crate::drawings::{options, Drawing};
+use crate::drawings::{options, position_levels, Drawing};
 use serde_json::{json, Value};
 
 /// The lists of levels a person may make longer or shorter: their stored paths.
-const LISTS: [&str; 5] = [
+const LISTS: [&str; 6] = [
     "fibSettings/levels",
     "toolOptions/levels",
     "toolOptions/priceLevels",
     "toolOptions/timeLevels",
     "toolOptions/angles",
+    "positionSettings/targets",
 ];
 /// Ratios a new level takes in turn, the first one a drawing does not have yet.
 const NEXT_RATIOS: [f64; 22] = [
@@ -27,7 +28,12 @@ const MOST_LEVELS: usize = 40;
 pub fn level_of(path: &str) -> Option<(&'static str, usize)> {
     LISTS.into_iter().find_map(|list| {
         let rest = path.strip_prefix(list)?.strip_prefix('/')?;
-        let at = rest.split('/').next()?.parse().ok()?;
+        let mut split = rest.split('/');
+        let at = split.next()?.parse().ok()?;
+        // Position targets span three UI rows; only the primary row (with `enabled`) gets the delete button.
+        if list == "positionSettings/targets" && split.next() != Some("enabled") {
+            return None;
+        }
         Some((list, at))
     })
 }
@@ -57,6 +63,10 @@ pub(super) fn level_values(drawing: &Drawing, list: &str) -> Vec<Value> {
 }
 
 fn store_levels(drawing: &mut Drawing, list: &str, all: Vec<Value>) {
+    if list == "positionSettings/targets" {
+        drawing.set_in("positionSettings", "targets", Value::Array(all));
+        return;
+    }
     match list.strip_prefix("toolOptions/") {
         Some(key) => {
             let options = options::read(drawing);
@@ -72,6 +82,15 @@ fn store_levels(drawing: &mut Drawing, list: &str, all: Vec<Value>) {
 /// One more level at the end of a list: the next usual ratio this drawing lacks.
 pub fn add_level(drawing: &mut Drawing, list: &str) {
     let mut all = level_values(drawing, list);
+    if list == "positionSettings/targets" {
+        if all.len() >= position_levels::MAX_PARTIAL_TARGETS {
+            return;
+        }
+        let next = position_levels::default_target_json(drawing, all.len());
+        all.push(next);
+        store_levels(drawing, list, all);
+        return;
+    }
     if all.len() >= MOST_LEVELS {
         return;
     }
@@ -97,10 +116,15 @@ pub fn add_level(drawing: &mut Drawing, list: &str) {
     store_levels(drawing, list, all);
 }
 
-/// Takes the level at this place out of its list; the last one stays.
+/// Takes the level at this place out of its list; the last one stays (except position targets).
 pub fn drop_level(drawing: &mut Drawing, list: &str, at: usize) {
     let mut all = level_values(drawing, list);
-    if all.len() <= 1 || at >= all.len() {
+    let min_keep = if list == "positionSettings/targets" {
+        0
+    } else {
+        1
+    };
+    if all.len() <= min_keep || at >= all.len() {
         return;
     }
     all.remove(at);

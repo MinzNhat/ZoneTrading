@@ -81,6 +81,8 @@ pub struct PreparedItem {
     pub custom_color: Option<String>,
     /// For Position items: `(entry_price, target_price, stop_price, from_time, to_time)`.
     pub position_legs: Option<(f64, f64, f64, f64, f64)>,
+    /// Extra Position level prices animated after TP/SL (BE target first if enabled, then partial TPs).
+    pub position_extra_levels: Vec<f64>,
 }
 
 /// Outcome returned when a `DrawMotion` completes or is aborted.
@@ -103,6 +105,9 @@ struct ActiveStroke {
     /// Position TP & SL handle pixels (only for `DrawItem::Position`).
     tp_px: Option<DVec2>,
     sl_px: Option<DVec2>,
+    /// Extra Position level pixels (BE target & partial TP targets) animated in `DragLevels`.
+    level_pxs: Vec<DVec2>,
+    level_idx: usize,
     /// Where a helper cursor takes its own tool on the rail before drawing.
     tool_px: Option<DVec2>,
     stage: StrokeStage,
@@ -126,6 +131,8 @@ enum StrokeStage {
     DragBody,
     DragTp,
     DragSl,
+    /// Sweeps BE target and partial TP levels into place on Position drawings.
+    DragLevels,
     /// Flies to the next point a multi-point tool asks for.
     FlyClick,
     /// And presses it.
@@ -399,6 +406,20 @@ impl DrawMotion {
                                 )),
                                 _ => None,
                             };
+                            let mut position_extra_levels = Vec::new();
+                            if position_legs.is_some() {
+                                if let Some(be) =
+                                    zt_core::drawings::position_levels::be_target(&target)
+                                        .filter(|b| b.enabled)
+                                {
+                                    position_extra_levels.push(be.price);
+                                }
+                                for tp_lvl in zt_core::drawings::position_levels::targets(&target) {
+                                    if tp_lvl.enabled {
+                                        position_extra_levels.push(tp_lvl.price);
+                                    }
+                                }
+                            }
                             items.push(PreparedItem {
                                 item: item.clone(),
                                 tool,
@@ -410,6 +431,7 @@ impl DrawMotion {
                                 extend_bars,
                                 custom_color: item.custom_color().map(str::to_string),
                                 position_legs,
+                                position_extra_levels,
                             });
                         }
                         Err(e) => skipped.push(format!("item {i}: {e}")),
@@ -703,6 +725,7 @@ impl DrawMotion {
             let mut end_px = fallback_px;
             let mut tp_px = None;
             let mut sl_px = None;
+            let mut level_pxs = Vec::new();
             let mut points_px = Vec::new();
             app.with_pane(cx, place, |cx, pane| {
                 if let DrawItem::Tool { points, .. } = &prep.item {
@@ -724,9 +747,17 @@ impl DrawMotion {
                 {
                     end_px = p;
                 }
-                if let Some((_, tp, sl, _, to_t)) = prep.position_legs {
+                if let Some((_, tp, sl, from_t, to_t)) = prep.position_legs {
                     tp_px = pane.screen_point_in_plot(cx, to_t, tp, PLOT_EDGE_MARGIN_PX);
                     sl_px = pane.screen_point_in_plot(cx, to_t, sl, PLOT_EDGE_MARGIN_PX);
+                    let mid_t = (from_t + to_t) * 0.5;
+                    for &lvl_price in &prep.position_extra_levels {
+                        if let Some(p) =
+                            pane.screen_point_in_plot(cx, mid_t, lvl_price, PLOT_EDGE_MARGIN_PX)
+                        {
+                            level_pxs.push(p);
+                        }
+                    }
                 }
             });
             // A multi-point tool is drawn as a person would: a drag for its first two points
@@ -768,6 +799,8 @@ impl DrawMotion {
                 end_px,
                 tp_px,
                 sl_px,
+                level_pxs,
+                level_idx: 0,
                 tool_px,
                 stage,
                 stage_began: now + 0.05 * slot as f64,
@@ -889,14 +922,88 @@ fn interpolated_preview(prep: &PreparedItem, t: f64) -> Drawing {
     Drawing::read(&obj).unwrap_or_else(|| prep.target.clone())
 }
 
-/// Builds an interpolated Position preview while dragging TP (`tp_t`) and SL (`sl_t`) handles.
-fn interpolated_position_preview(prep: &PreparedItem, tp_t: f64, sl_t: f64) -> Drawing {
+/// Builds an interpolated Position preview while dragging TP (`tp_t`), SL (`sl_t`), and
+/// extra levels (`revealed_levels` already finished, plus `active_level_t` for the current one).
+fn interpolated_position_preview(
+    prep: &PreparedItem,
+    tp_t: f64,
+    sl_t: f64,
+    revealed_levels: usize,
+    active_level_t: Option<f64>,
+) -> Drawing {
     let mut obj = prep.target.value();
     if let (Some(map), Some((entry, tp, sl, _, _))) = (obj.as_object_mut(), prep.position_legs) {
         let cur_tp = entry + (tp - entry) * tp_t.clamp(0.05, 1.0);
         let cur_sl = entry + (sl - entry) * sl_t.clamp(0.05, 1.0);
         map.insert("targetPrice".into(), serde_json::json!(cur_tp));
         map.insert("stopPrice".into(), serde_json::json!(cur_sl));
+
+        if let Some(ps) = map
+            .get_mut("positionSettings")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            let mut slot = 0usize;
+            if let Some(be) = ps
+                .get_mut("beTarget")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                let was_on = be
+                    .get("enabled")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false);
+                if was_on {
+                    if slot < revealed_levels {
+                        // Fully revealed at final price.
+                    } else if slot == revealed_levels {
+                        if let (Some(t), Some(final_p)) = (
+                            active_level_t,
+                            be.get("price").and_then(serde_json::Value::as_f64),
+                        ) {
+                            let cur = entry + (final_p - entry) * t.clamp(0.05, 1.0);
+                            be.insert("price".into(), serde_json::json!(cur));
+                        } else {
+                            be.insert("enabled".into(), serde_json::json!(false));
+                        }
+                    } else {
+                        be.insert("enabled".into(), serde_json::json!(false));
+                    }
+                    slot += 1;
+                }
+            }
+            if let Some(arr) = ps
+                .get_mut("targets")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for item in arr.iter_mut() {
+                    let Some(t_obj) = item.as_object_mut() else {
+                        continue;
+                    };
+                    let was_on = t_obj
+                        .get("enabled")
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(true);
+                    if !was_on {
+                        continue;
+                    }
+                    if slot < revealed_levels {
+                        // Fully revealed.
+                    } else if slot == revealed_levels {
+                        if let (Some(t), Some(final_p)) = (
+                            active_level_t,
+                            t_obj.get("price").and_then(serde_json::Value::as_f64),
+                        ) {
+                            let cur = entry + (final_p - entry) * t.clamp(0.05, 1.0);
+                            t_obj.insert("price".into(), serde_json::json!(cur));
+                        } else {
+                            t_obj.insert("enabled".into(), serde_json::json!(false));
+                        }
+                    } else {
+                        t_obj.insert("enabled".into(), serde_json::json!(false));
+                    }
+                    slot += 1;
+                }
+            }
+        }
     }
     Drawing::read(&obj).unwrap_or_else(|| prep.target.clone())
 }

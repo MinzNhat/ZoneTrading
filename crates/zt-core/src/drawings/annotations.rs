@@ -37,7 +37,7 @@ fn write(b: &mut Builder<'_, '_>, text: &str, at: Pt, align: (Align, Align), col
         text,
         at,
         align,
-        size: b.drawing.within("fontSize", 11.0, 6.0, 72.0),
+        size: b.drawing.within("fontSize", 8.0, 6.0, 72.0),
         bold: b.drawing.flag("bold", false),
         colour: faded(colour, b.drawing.opacity()),
         card: None,
@@ -51,7 +51,7 @@ fn words(b: &mut Builder<'_, '_>, options: &Options, points: &[Pt]) {
     };
     let side = Align::of(Some(options.word("textHAlign")), Align::Middle);
     let above = Align::of(Some(options.word("textVAlign")), Align::Middle);
-    let size = b.drawing.within("fontSize", 11.0, 6.0, 72.0);
+    let size = b.drawing.within("fontSize", 8.0, 6.0, 72.0);
     let room = zone.width() - INSET * 2.0;
     let text = match options.flag("wrap") && room > 0.0 {
         true => broken(b, &text, size, room).join("\n"),
@@ -316,7 +316,7 @@ impl Plate {
     /// A card with words; it breaks them where the options say so.
     fn write(&self, b: &mut Builder<'_, '_>, text: &str, at: Pt, align: (Align, Align)) -> Zone {
         let options = Options::of(b.drawing);
-        let size = b.drawing.within("fontSize", 11.0, 6.0, 72.0);
+        let size = b.drawing.within("fontSize", 8.0, 6.0, 72.0);
         let text = match options.flag("wrap") {
             true => {
                 let most = options.number("wrapWidth", 40.0, 1_000.0);
@@ -401,7 +401,7 @@ pub fn signpost(b: &mut Builder<'_, '_>) -> Option<()> {
     let align = (Align::Middle, Align::End);
     let sign = options.word("emojiChar").trim();
     if options.flag("emoji") && !sign.is_empty() {
-        let size = (b.drawing.within("fontSize", 11.0, 6.0, 72.0) * 1.8).round();
+        let size = (b.drawing.within("fontSize", 8.0, 6.0, 72.0) * 1.8).round();
         b.caption(sign, top, align, size, WHITE);
         top.y -= size * 1.35 + 2.0;
     }

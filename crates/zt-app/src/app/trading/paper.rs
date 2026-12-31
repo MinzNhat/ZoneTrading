@@ -42,14 +42,17 @@ impl App {
             self.save_paper(cx);
             self.prefs.paper_sync.changed(cx, text);
         }
-        let on = self.auth.policy().paper_on_device;
-        self.adopt_guest_paper(cx, owner, on);
+        let host_paper = self.auth.policy().paper_on_device;
+        // Guests always get a local device paper account so they can place demo orders even on
+        // self-hosted servers where signed-in users trade through Core.
+        let on = host_paper || owner.is_empty();
+        self.adopt_guest_paper(cx, owner, host_paper);
         let saved = self.prefs.paper_saved.get(owner).and_then(Value::as_str);
         let revision = self.prefs.paper_saved.get(&format!("#rev:{owner}"));
         let dirty = self.prefs.paper_saved.get(&format!("#dirty:{owner}"));
         self.prefs.paper_sync.set_owner(
             cx,
-            if on { owner } else { "" },
+            if host_paper { owner } else { "" },
             bearer,
             saved,
             revision.and_then(Value::as_u64).unwrap_or(0),

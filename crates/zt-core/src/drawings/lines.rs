@@ -205,7 +205,7 @@ fn trace_line_with_text(
             .word("textPosition")
             .unwrap_or(if default_middle { "middle" } else { "above" });
     let (size, bold) = (
-        b.drawing.within("fontSize", 12.0, 6.0, 72.0),
+        b.drawing.within("fontSize", 8.0, 6.0, 72.0),
         b.drawing.flag("bold", false),
     );
     let base_colour = b.drawing.colour("textColor").unwrap_or(b.drawing.ink());
@@ -323,7 +323,7 @@ fn line_text(b: &mut Builder<'_, '_>, from: Pt, to: Pt) {
     let moved = |key| b.drawing.within(key, 0.0, -500.0, 500.0);
     let at = at.moved(moved("textOffsetX"), away + moved("textOffsetY"));
     let (size, bold) = (
-        b.drawing.within("fontSize", 12.0, 6.0, 72.0),
+        b.drawing.within("fontSize", 8.0, 6.0, 72.0),
         b.drawing.flag("bold", false),
     );
     let base_colour = b.drawing.colour("textColor").unwrap_or(b.drawing.ink());

@@ -13,9 +13,12 @@ const FONT_SIZES: std::ops::RangeInclusive<f64> = 6.0..=48.0;
 const WIDTHS: std::ops::RangeInclusive<f64> = 0.5..=10.0;
 const LINE_STYLES: [&str; 4] = ["solid", "dashed", "dotted", "dash-dot"];
 const TEXT_ALIGNS: [&str; 3] = ["left", "center", "right"];
-const TEXT_POSITIONS: [&str; 3] = ["above", "middle", "below"];
+const TEXT_POSITIONS: [&str; 8] = [
+    "above", "middle", "below", "left", "center", "right", "top", "bottom",
+];
 const MOST_TEXT: usize = 200;
 const MOST_FIB_LEVELS: usize = 32;
+const MOST_POSITION_TARGETS: usize = 4;
 
 /// The keys each kind of draw item takes; anything else is a mistake worth reporting.
 fn item_keys(kind: &str) -> Option<&'static [&'static str]> {
@@ -33,9 +36,25 @@ fn item_keys(kind: &str) -> Option<&'static [&'static str]> {
         "trendline" => &["t1", "p1", "t2", "p2", "extend", "label"],
         "fib" | "fib-retracement" => &["t1", "p1", "t2", "p2", "levels"],
         "text" => &["time", "price", "text"],
-        "position" | "long-position" | "short-position" => {
-            &["side", "entry", "stop", "target", "from_time", "to_time"]
-        }
+        "position" | "long-position" | "short-position" => &[
+            "side",
+            "entry",
+            "stop",
+            "target",
+            "from_time",
+            "to_time",
+            "targets",
+            "partial_tps",
+            "be_target",
+            "beTarget",
+            "profitColor",
+            "profit_color",
+            "lossColor",
+            "loss_color",
+            "entryLabel",
+            "stopLabel",
+            "targetLabel",
+        ],
         "arrow" | "marker" => &["time", "price", "direction", "text"],
         "tool" => &["tool", "points", "text"],
         other if zt_core::drawings::Tool::of(other).is_some() => &["points", "text", "label"],
@@ -247,6 +266,102 @@ pub fn check_draw_item(item: &DrawItem) -> Result<(), String> {
                     return Err(format!(
                         "position: to_time ({to}) must be after from_time ({from_time})"
                     ));
+                }
+            }
+            let check_lvl = |label: &str, obj: &Value, allow_pct: bool| -> Result<(), String> {
+                let price = obj
+                    .as_f64()
+                    .or_else(|| obj.get("price").and_then(Value::as_f64))
+                    .ok_or_else(|| format!("position: {label} needs a numeric `price`"))?;
+                finite(label, price)?;
+                let ok_side = if side == "short" {
+                    price < *entry && price >= *target
+                } else {
+                    price > *entry && price <= *target
+                };
+                if !ok_side {
+                    return Err(format!(
+                        "position: {label} price ({price}) must lie between entry ({entry}) and target ({target})"
+                    ));
+                }
+                if let Some(map) = obj.as_object() {
+                    if allow_pct {
+                        if let Some(pct) = map.get("percent").and_then(Value::as_f64) {
+                            if !pct.is_finite() || !(1.0..=100.0).contains(&pct) {
+                                return Err(format!(
+                                    "position: {label} percent ({pct}) must be between 1 and 100"
+                                ));
+                            }
+                        }
+                    }
+                    if let Some(w) = map.get("width").and_then(Value::as_f64) {
+                        if !w.is_finite() || !(0.25..=10.0).contains(&w) {
+                            return Err(format!(
+                                "position: {label} width ({w}) must be between 0.25 and 10"
+                            ));
+                        }
+                    }
+                    if let Some(st) = map.get("style").and_then(Value::as_str) {
+                        if !LINE_STYLES.contains(&st) {
+                            return Err(format!(
+                                "position: {label} style `{st}` must be solid, dashed, dotted or dash-dot"
+                            ));
+                        }
+                    }
+                    for ckey in ["color", "textColor", "text_color"] {
+                        if let Some(c) = map.get(ckey).and_then(Value::as_str) {
+                            if !is_hex_colour(c) {
+                                return Err(format!(
+                                    "position: {label} {ckey} `{c}` must be a hex colour"
+                                ));
+                            }
+                        }
+                    }
+                    if let Some(fs) = map
+                        .get("fontSize")
+                        .or_else(|| map.get("font_size"))
+                        .and_then(Value::as_f64)
+                    {
+                        if !fs.is_finite() || !FONT_SIZES.contains(&fs) {
+                            return Err(format!(
+                                "position: {label} fontSize ({fs}) must be between 6 and 48"
+                            ));
+                        }
+                    }
+                    for pkey in ["textPosition", "text_position"] {
+                        if let Some(pos) = map.get(pkey).and_then(Value::as_str) {
+                            if !["left", "center", "right"].contains(&pos) {
+                                return Err(format!(
+                                    "position: {label} {pkey} `{pos}` must be left, center or right"
+                                ));
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            };
+            if let Some(be) = item
+                .extras()
+                .get("be_target")
+                .or_else(|| item.extras().get("beTarget"))
+                .filter(|v| !v.is_null())
+            {
+                check_lvl("be_target", be, false)?;
+            }
+            if let Some(arr) = item
+                .extras()
+                .get("targets")
+                .or_else(|| item.extras().get("partial_tps"))
+                .and_then(Value::as_array)
+            {
+                if arr.len() > MOST_POSITION_TARGETS {
+                    return Err(format!(
+                        "position: at most {MOST_POSITION_TARGETS} partial targets allowed (got {})",
+                        arr.len()
+                    ));
+                }
+                for (i, t) in arr.iter().enumerate() {
+                    check_lvl(&format!("targets[{i}]"), t, true)?;
                 }
             }
             Ok(())
@@ -463,7 +578,7 @@ pub fn check_update(
     band: Option<(f64, f64)>,
     times: Option<(f64, f64)>,
 ) -> Result<(), String> {
-    const ALLOWED: [&str; 27] = [
+    const ALLOWED: [&str; 38] = [
         "price",
         "price2",
         "time",
@@ -491,6 +606,17 @@ pub fn check_update(
         "toolOptions",
         "positionSettings",
         "rectangleSettings",
+        "targets",
+        "partial_tps",
+        "be_target",
+        "beTarget",
+        "profitColor",
+        "profit_color",
+        "lossColor",
+        "loss_color",
+        "entryLabel",
+        "stopLabel",
+        "targetLabel",
     ];
     if fields.is_empty() {
         return Err("no fields to change".into());

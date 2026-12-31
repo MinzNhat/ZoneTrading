@@ -1,6 +1,6 @@
 //! Fallback default values for drawing options (general, position plan, and fib ratios).
 
-use crate::drawings::{build, options, Drawing, Kind};
+use crate::drawings::{build, position_levels, Drawing, Kind};
 use serde_json::{json, Value};
 
 /// What a drawing reads where nothing is stored, outside the options of its tool.
@@ -10,7 +10,6 @@ pub(super) fn fallback(drawing: &Drawing, path: &str) -> Option<Value> {
     let kind = drawing.kind();
     let ink = drawing.word("color").unwrap_or("#f0b90b");
     let own = drawing.word("type").and_then(build::strength);
-    let later = options::defaults(drawing).is_some();
     // Every line starts hairline thin, whatever the tool.
     let wide = 0.5;
     let field = match kind {
@@ -40,15 +39,14 @@ pub(super) fn fallback(drawing: &Drawing, path: &str) -> Option<Value> {
         ("noteSettings", "padding") => json!(8),
         ("noteSettings", "decimalPlaces") => json!(3),
         ("noteSettings", _) => ink.into(),
-        ("positionSettings", _) => return plan(drawing, key),
+        ("positionSettings", _) => return plan(drawing, path),
         ("fibSettings", _) => return ratios(drawing, key),
         ("color" | "fillColor" | "textColor" | "textBgColor" | "textBorderColor", _) => ink.into(),
         ("width", _) => wide.into(),
         ("lineStyle", _) => "solid".into(),
         ("opacity" | "riskPct", _) => json!(1),
         ("fillOpacity", _) => field.into(),
-        ("fontSize", _) if kind == Kind::Text => json!(14),
-        ("fontSize", _) => json!(if later { 11 } else { 12 }),
+        ("fontSize", _) => json!(8),
         ("text", _) => "".into(),
         ("textAlign", _) if kind == Kind::Text => "left".into(),
         ("textAlign", _) => "center".into(),
@@ -63,7 +61,34 @@ pub(super) fn fallback(drawing: &Drawing, path: &str) -> Option<Value> {
     })
 }
 
-fn plan(drawing: &Drawing, key: &str) -> Option<Value> {
+fn plan(drawing: &Drawing, path: &str) -> Option<Value> {
+    let key = path.rsplit('/').next().unwrap_or(path);
+    if path == "positionSettings/beTarget" {
+        return Some(position_levels::default_be_json(drawing));
+    }
+    if path == "positionSettings/targets" {
+        return Some(Value::Array(Vec::new()));
+    }
+    if path.starts_with("positionSettings/targetLine/") {
+        return Some(match key {
+            "visible" => true.into(),
+            "color" => drawing.word("profitColor").unwrap_or("#089981").into(),
+            "width" => json!(0.5),
+            "style" => "solid".into(),
+            "opacity" => 0.92.into(),
+            _ => return None,
+        });
+    }
+    if path.starts_with("positionSettings/stopLine/") {
+        return Some(match key {
+            "visible" => true.into(),
+            "color" => drawing.word("lossColor").unwrap_or("#f23645").into(),
+            "width" => json!(0.5),
+            "style" => "solid".into(),
+            "opacity" => 0.92.into(),
+            _ => return None,
+        });
+    }
     let shown = |flag: &str| match drawing.flag(flag, true) {
         true => "selected",
         false => "off",
@@ -74,7 +99,7 @@ fn plan(drawing: &Drawing, key: &str) -> Option<Value> {
             strength.into()
         }
         "borderOpacity" => 0.35.into(),
-        "fontSize" => json!(11),
+        "fontSize" => json!(8),
         "fillStyle" => "solid".into(),
         "statsVisibility" => shown("showPositionStats").into(),
         "axisLabels" => shown("showPositionPrices").into(),
@@ -83,7 +108,10 @@ fn plan(drawing: &Drawing, key: &str) -> Option<Value> {
         "stopLabel" => "Stop".into(),
         "entryLabel" if drawing.word("side") == Some("short") => "Short".into(),
         "entryLabel" => "Long".into(),
+        "textColor" => "#ffffff".into(),
+        "textPosition" => "center".into(),
         "showTicks" | "showProgressFill" => false.into(),
+        "showLevelPrices" | "showLevelPercent" | "showLevelRr" | "showLevelHit" => true.into(),
         _ => true.into(),
     })
 }
@@ -102,7 +130,7 @@ fn ratios(drawing: &Drawing, key: &str) -> Option<Value> {
         "labelVertical" => "middle".into(),
         "axisLabels" => "off".into(),
         "labelBackgroundColor" => "#131722".into(),
-        "fontSize" => json!(10),
+        "fontSize" => json!(8),
         "extendBars" => json!(15),
         "avoidLabelOverlap" => true.into(),
         _ => key.starts_with("show").into(),
@@ -143,7 +171,7 @@ pub(super) fn builtin(drawing: &Drawing, key: &str) -> Option<Value> {
         "upColor" => paint("#089981", 0.2),
         "downColor" => paint("#f23645", 0.2),
         "text" => "".into(),
-        "fontSize" => json!(12),
+        "fontSize" => json!(8),
         "textAlign" | "horizontalAnchor" => "center".into(),
         "textPosition" => "top".into(),
         "verticalAlign" => "middle".into(),

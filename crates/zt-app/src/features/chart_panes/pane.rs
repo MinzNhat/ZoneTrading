@@ -215,8 +215,16 @@ pub enum PaneAction {
     Crossed(String, String),
     /// A pending order at this broker price for the order ticket: buy or sell, stop or limit.
     QuickOrder(bool, bool, String),
-    /// A bracket Limit order created from a Long/Short Position drawing: `(buy, entry, sl, tp)`.
-    PositionLimit(bool, String, String, String),
+    /// A bracket Limit/Stop order created from a Long/Short Position drawing:
+    /// `(buy, entry, sl, tp, partial_tps [(price_text, vol_pct)], be_price)`.
+    PositionLimit(
+        bool,
+        String,
+        String,
+        String,
+        Vec<(String, f64)>,
+        Option<String>,
+    ),
     /// A toast notification from a study (e.g. Volume Watch bubble alert).
     Notice(String, String),
     Problem(String, String),
@@ -556,20 +564,43 @@ impl ChartPane {
                         if let Some(drawing) = chart.board().chosen().first() {
                             if drawing.kind() == Kind::Position {
                                 let (digits, _) = chart.decimals_shown();
-                                let fmt = |k: &str| {
-                                    drawing
-                                        .number(k)
-                                        .map(|v| format!("{v:.digits$}"))
-                                        .unwrap_or_default()
-                                };
+                                let fmt_val = |v: f64| format!("{v:.digits$}");
+                                let fmt =
+                                    |k: &str| drawing.number(k).map(fmt_val).unwrap_or_default();
                                 let buy = drawing.word("side") != Some("short");
-                                plan =
-                                    Some((buy, fmt("price"), fmt("stopPrice"), fmt("targetPrice")));
+                                let partial_tps: Vec<(String, f64)> =
+                                    zt_core::drawings::position_levels::targets(drawing)
+                                        .into_iter()
+                                        .filter(|t| t.enabled)
+                                        .map(|t| (fmt_val(t.price), t.percent.unwrap_or(30.0)))
+                                        .collect();
+                                let be_price =
+                                    zt_core::drawings::position_levels::be_target(drawing)
+                                        .filter(|b| b.enabled)
+                                        .map(|b| fmt_val(b.price));
+                                plan = Some((
+                                    buy,
+                                    fmt("price"),
+                                    fmt("stopPrice"),
+                                    fmt("targetPrice"),
+                                    partial_tps,
+                                    be_price,
+                                ));
                             }
                         }
                     });
-                    if let Some((buy, entry, stop, target)) = plan {
-                        self.tell(cx, PaneAction::PositionLimit(buy, entry, stop, target));
+                    if let Some((buy, entry, stop, target, partial_tps, be_price)) = plan {
+                        self.tell(
+                            cx,
+                            PaneAction::PositionLimit(
+                                buy,
+                                entry,
+                                stop,
+                                target,
+                                partial_tps,
+                                be_price,
+                            ),
+                        );
                     }
                     continue;
                 }

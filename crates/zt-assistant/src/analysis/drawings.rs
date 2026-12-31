@@ -1007,7 +1007,7 @@ fn set_nested(drawing: &mut Drawing, group: &str, key: &str, value: Value) {
 
 /// Applies validated style, text, timeframe visibility, and tool-specific fields onto `drawing`.
 pub fn apply_drawing_fields(drawing: &mut Drawing, fields: &Map<String, Value>) {
-    const DIRECT: [&str; 19] = [
+    const DIRECT: [&str; 21] = [
         "price",
         "price2",
         "time",
@@ -1027,7 +1027,10 @@ pub fn apply_drawing_fields(drawing: &mut Drawing, fields: &Map<String, Value>) 
         "textAlign",
         "textPosition",
         "showLabel",
+        "profitColor",
+        "lossColor",
     ];
+    const POSITION_TARGET_PALETTE: [&str; 4] = ["#00bcd4", "#22c55e", "#3b82f6", "#a855f7"];
     const FIB_PALETTE: [&str; 12] = [
         "#787b86", "#f23645", "#ff9800", "#4caf50", "#089981", "#00bcd4", "#2962ff", "#9c27b0",
         "#e91e63", "#cddc39", "#009688", "#607d8b",
@@ -1049,6 +1052,11 @@ pub fn apply_drawing_fields(drawing: &mut Drawing, fields: &Map<String, Value>) 
                         if drawing.value().get("toolOptions").is_some() {
                             set_nested(drawing, "toolOptions", "textPosition", json!(pos));
                         }
+                        if drawing.value().get("positionSettings").is_some()
+                            && matches!(pos, "left" | "center" | "right")
+                        {
+                            set_nested(drawing, "positionSettings", "textPosition", json!(pos));
+                        }
                     }
                 } else if key == "textAlign" {
                     if let Some(align) = v.as_str() {
@@ -1061,7 +1069,55 @@ pub fn apply_drawing_fields(drawing: &mut Drawing, fields: &Map<String, Value>) 
                         if drawing.value().get("toolOptions").is_some() {
                             set_nested(drawing, "toolOptions", "textColor", json!(col));
                         }
+                        if drawing.value().get("positionSettings").is_some() {
+                            set_nested(drawing, "positionSettings", "textColor", json!(col));
+                        }
                     }
+                }
+            }
+            "profit_color" => {
+                if v.is_string() {
+                    drawing.set("profitColor", v.clone());
+                }
+            }
+            "loss_color" => {
+                if v.is_string() {
+                    drawing.set("lossColor", v.clone());
+                }
+            }
+            "entryLabel" | "stopLabel" | "targetLabel" => {
+                if v.is_string() && drawing.value().get("positionSettings").is_some() {
+                    set_nested(drawing, "positionSettings", k, v.clone());
+                }
+            }
+            "be_target" | "beTarget" => {
+                if let Some(norm) = normalize_position_level(v, "BE", "#f59e0b", "solid", false) {
+                    set_nested(drawing, "positionSettings", "beTarget", norm);
+                }
+            }
+            "targets" | "partial_tps" => {
+                if let Some(arr) = v.as_array() {
+                    let entries: Vec<Value> = arr
+                        .iter()
+                        .take(4)
+                        .enumerate()
+                        .filter_map(|(i, one)| {
+                            let col = POSITION_TARGET_PALETTE[i % POSITION_TARGET_PALETTE.len()];
+                            normalize_position_level(
+                                one,
+                                &format!("TP{}", i + 1),
+                                col,
+                                "solid",
+                                true,
+                            )
+                        })
+                        .collect();
+                    set_nested(
+                        drawing,
+                        "positionSettings",
+                        "targets",
+                        Value::Array(entries),
+                    );
                 }
             }
             "extendFromCurrent" => {
@@ -1155,6 +1211,95 @@ pub fn apply_drawing_fields(drawing: &mut Drawing, fields: &Map<String, Value>) 
             _ => {}
         }
     }
+}
+
+/// Normalizes an MCP `be_target` or `targets[i]` entry (number or object) into the canonical
+/// `positionSettings` level object stored on a Position drawing.
+fn normalize_position_level(
+    raw: &Value,
+    default_label: &str,
+    default_color: &str,
+    default_style: &str,
+    is_partial_tp: bool,
+) -> Option<Value> {
+    if let Some(price) = raw.as_f64().filter(|p| p.is_finite()) {
+        let mut out = json!({
+            "enabled": true,
+            "price": price,
+            "label": default_label,
+            "color": default_color,
+            "width": 0.5,
+            "style": default_style,
+            "textColor": default_color,
+            "fontSize": 7.0,
+            "textPosition": "right",
+        });
+        if is_partial_tp {
+            out["percent"] = json!(30.0);
+        }
+        return Some(out);
+    }
+    let obj = raw.as_object()?;
+    let price = obj.get("price")?.as_f64().filter(|p| p.is_finite())?;
+    let enabled = obj.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+    let label = obj
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_label);
+    let color = obj
+        .get("color")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_color);
+    let width = obj
+        .get("width")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.5)
+        .clamp(0.25, 10.0);
+    let style = obj
+        .get("style")
+        .and_then(Value::as_str)
+        .unwrap_or(default_style);
+    let text_color = obj
+        .get("textColor")
+        .or_else(|| obj.get("text_color"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(color);
+    let font_size = obj
+        .get("fontSize")
+        .or_else(|| obj.get("font_size"))
+        .and_then(Value::as_f64)
+        .unwrap_or(7.0)
+        .clamp(6.0, 48.0);
+    let text_pos = obj
+        .get("textPosition")
+        .or_else(|| obj.get("text_position"))
+        .and_then(Value::as_str)
+        .filter(|s| matches!(*s, "left" | "center" | "right"))
+        .unwrap_or("right");
+    let mut out = json!({
+        "enabled": enabled,
+        "price": price,
+        "label": label,
+        "color": color,
+        "width": width,
+        "style": style,
+        "textColor": text_color,
+        "fontSize": font_size,
+        "textPosition": text_pos,
+    });
+    if is_partial_tp {
+        let pct = obj
+            .get("percent")
+            .and_then(Value::as_f64)
+            .unwrap_or(30.0)
+            .clamp(1.0, 100.0);
+        out["percent"] = json!(pct);
+    }
+    Some(out)
 }
 
 /// Applies allowed field updates to a Zoni drawing, rejecting user/locked drawings.
