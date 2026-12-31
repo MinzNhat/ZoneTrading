@@ -321,6 +321,15 @@ impl MarketController {
         open.map_or("", |(symbol, _)| symbol)
     }
 
+    /// The symbol chart `place` has open, when that chart exists.
+    pub fn open_symbol(&self, place: usize) -> Option<&str> {
+        self.feeds
+            .get(place)?
+            .open
+            .as_ref()
+            .map(|(symbol, _)| symbol.as_str())
+    }
+
     pub fn details(&self, place: usize) -> Option<&Symbol> {
         let open = self.symbol(place);
         self.symbols.as_ref()?.iter().find(|one| one.id == open)

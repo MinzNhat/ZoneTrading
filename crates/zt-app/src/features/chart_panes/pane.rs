@@ -1013,6 +1013,12 @@ impl ChartPane {
         found
     }
 
+    pub fn footprint_summary(&self, cx: &mut Cx, most: usize) -> Vec<(i64, f64, f64, Option<f64>)> {
+        let mut found = Vec::new();
+        self.with_chart(cx, |_, chart| found = chart.footprint_summary(most));
+        found
+    }
+
     pub fn board_drawings(&self, cx: &mut Cx) -> Vec<zt_core::drawings::Drawing> {
         let mut found = Vec::new();
         self.with_chart(cx, |_, chart| found = chart.board().drawings().to_vec());

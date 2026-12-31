@@ -121,7 +121,9 @@ impl App {
             }
             Command::GetCandles { .. }
             | Command::GetChartContext { .. }
-            | Command::GetMarketStructure { .. } => {}
+            | Command::GetMarketStructure { .. }
+            | Command::GetCalendar { .. }
+            | Command::GetOrderFlow { .. } => {}
             Command::FocusArea { area, .. } => return self.exec_focus_area(cx, command, area),
             Command::Draw { focus, items, .. } => {
                 return self.exec_draw(cx, command, focus, items);
@@ -513,6 +515,10 @@ impl App {
             replay_now,
             start_pos,
             sketches: &sketches,
+            group: match command {
+                Command::Draw { group, .. } => group.as_deref(),
+                _ => None,
+            },
         })?;
         motion.merged_steps = merged;
         self.begin_zoni_draw_batch(cx, place);
@@ -640,6 +646,22 @@ impl App {
                             to_remove.push(d.id().to_string());
                         }
                     }
+                }
+            }
+            DeleteTarget::Group(group) => {
+                for d in &drawings {
+                    if is_zoni_drawing(d)
+                        && zt_assistant::analysis::zoni_group(d).as_deref() == Some(group.as_str())
+                    {
+                        if d.is_locked() {
+                            refused.push(format!("{}: locked", d.id()));
+                        } else {
+                            to_remove.push(d.id().to_string());
+                        }
+                    }
+                }
+                if to_remove.is_empty() && refused.is_empty() {
+                    return Err(format!("No Zoni drawing in group `{group}`."));
                 }
             }
             DeleteTarget::Ids(ids) => {

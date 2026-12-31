@@ -452,3 +452,36 @@ fn zones_timeframes_indicators_and_guides_parse() {
         assert!(names.contains(&name), "{name}");
     }
 }
+
+#[test]
+fn an_analysis_group_is_kept_and_deleted_together() {
+    let drawn = parse(
+        "draw",
+        &json!({ "group": " xau-h1 ", "items": [{ "kind": "level", "price": 2650.0 }] }),
+    )
+    .unwrap();
+    assert!(matches!(drawn, Command::Draw { group: Some(ref g), .. } if g == "xau-h1"));
+    let gone = parse("delete_drawings", &json!({ "group": "xau-h1" })).unwrap();
+    assert!(matches!(
+        gone,
+        Command::DeleteDrawings { target: crate::DeleteTarget::Group(ref g), .. } if g == "xau-h1"
+    ));
+    assert!(parse("delete_drawings", &json!({})).is_err());
+}
+
+#[test]
+fn calendar_and_order_flow_reads_need_no_confirmation() {
+    let calendar = parse(
+        "get_calendar",
+        &json!({ "currencies": ["usd"], "min_impact": "high" }),
+    )
+    .unwrap();
+    assert!(calendar.is_read_only());
+    assert!(matches!(
+        calendar,
+        Command::GetCalendar { ref currencies, ref min_impact }
+            if currencies == &["USD".to_string()] && min_impact == "High"
+    ));
+    let flow = parse("get_order_flow", &json!({ "count": 30 })).unwrap();
+    assert!(flow.is_read_only());
+}

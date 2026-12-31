@@ -26,6 +26,10 @@ pub use structure::*;
 pub const ZONI_AUTHOR_KEY: &str = "zonetrading.author";
 /// Value of [`ZONI_AUTHOR_KEY`] on a drawing Zoni made.
 pub const ZONI_AUTHOR_VALUE: &str = "zoni";
+/// Extension key naming the analysis a Zoni drawing belongs to.
+pub const ZONI_GROUP_KEY: &str = "zonetrading.zoniGroup";
+/// Longest group name kept.
+pub const ZONI_GROUP_MOST: usize = 64;
 /// Hard serialized payload ceiling for `get_candles` responses (~40 KB).
 pub const CANDLES_BUDGET_BYTES: usize = 40_000;
 /// Maximum items in a single `draw` command.
@@ -82,6 +86,29 @@ pub fn is_projection_tool(tool: &str) -> bool {
                 | "triangle"
                 | "three-drives"
         )
+}
+
+/// The analysis group a Zoni drawing belongs to, if any.
+pub fn zoni_group(drawing: &Drawing) -> Option<String> {
+    drawing
+        .value()
+        .get("extensions")
+        .and_then(|ext| ext.get(ZONI_GROUP_KEY))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+/// Puts a Zoni drawing in an analysis group; `None` leaves it as it is.
+pub fn with_zoni_group(drawing: Drawing, group: Option<&str>) -> Drawing {
+    let Some(group) = group else {
+        return drawing;
+    };
+    let mut value = drawing.value();
+    if !value["extensions"].is_object() {
+        value["extensions"] = Value::Object(serde_json::Map::new());
+    }
+    value["extensions"][ZONI_GROUP_KEY] = Value::String(group.to_string());
+    Drawing::read(&value).unwrap_or(drawing)
 }
 
 /// Returns `true` if `drawing` was created by Zoni AI.

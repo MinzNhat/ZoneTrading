@@ -19,6 +19,8 @@ pub enum DeleteTarget {
     Ids(Vec<String>),
     /// Every drawing Zoni made on the chart.
     ZoniAll,
+    /// Every Zoni drawing of one analysis group.
+    Group(String),
 }
 
 /// One tool as the providers are told about it.
@@ -232,6 +234,20 @@ pub enum Command {
         /// Adds swings, breaks, gaps and liquidity to the snapshot.
         include_structure: bool,
     },
+    /// Read-only order flow (buy/sell volume, delta, POC per bar) from loaded footprints.
+    GetOrderFlow {
+        /// The chart, counted from 0; `None` is the active chart.
+        chart: Option<usize>,
+        /// Newest bars to return, 1 to 200.
+        count: usize,
+    },
+    /// Read-only economic calendar the app already loaded (this week).
+    GetCalendar {
+        /// Country/currency codes to keep, such as `USD`; empty keeps the chart symbol's.
+        currencies: Vec<String>,
+        /// Lowest impact kept: `High`, `Medium` or `Low`.
+        min_impact: String,
+    },
     /// Read-only market structure on closed candles (swings, BOS/CHoCH, FVG, OB, EQH/EQL, PDH/PDL).
     GetMarketStructure {
         /// The chart, counted from 0; `None` is the active chart.
@@ -255,6 +271,8 @@ pub enum Command {
         focus: Option<FocusArea>,
         /// Validated items or parse error strings for skipped items.
         items: Vec<Result<DrawItem, String>>,
+        /// The analysis these drawings belong to, so they can be removed together.
+        group: Option<String>,
     },
     /// Updates fields of an existing Zoni-authored unlocked drawing.
     UpdateDrawing {
@@ -293,6 +311,8 @@ impl Command {
                 | Self::GetCandles { .. }
                 | Self::GetChartContext { .. }
                 | Self::GetMarketStructure { .. }
+                | Self::GetCalendar { .. }
+                | Self::GetOrderFlow { .. }
         )
     }
 
@@ -312,6 +332,7 @@ impl Command {
             | Self::GetCandles { chart, .. }
             | Self::GetChartContext { chart, .. }
             | Self::GetMarketStructure { chart, .. }
+            | Self::GetOrderFlow { chart, .. }
             | Self::Draw { chart, .. }
             | Self::UpdateDrawing { chart, .. }
             | Self::DeleteDrawings { chart, .. }
@@ -552,6 +573,14 @@ impl Command {
                 format!("Read chart context{}", on(chart)),
                 format!("Đọc ngữ cảnh chart{}", on(chart)),
             ),
+            Self::GetOrderFlow { chart, .. } => say(
+                format!("Read order flow{}", on(chart)),
+                format!("Đọc dòng lệnh{}", on(chart)),
+            ),
+            Self::GetCalendar { .. } => say(
+                "Read the economic calendar".to_string(),
+                "Đọc lịch kinh tế".to_string(),
+            ),
             Self::GetMarketStructure { chart, .. } => say(
                 format!("Read market structure{}", on(chart)),
                 format!("Đọc cấu trúc thị trường{}", on(chart)),
@@ -571,6 +600,10 @@ impl Command {
                 DeleteTarget::ZoniAll => say(
                     format!("Delete all Zoni drawings{}", on(chart)),
                     format!("Xoá toàn bộ hình vẽ Zoni{}", on(chart)),
+                ),
+                DeleteTarget::Group(group) => say(
+                    format!("Delete Zoni analysis `{group}`{}", on(chart)),
+                    format!("Xoá nhóm phân tích Zoni `{group}`{}", on(chart)),
                 ),
                 DeleteTarget::Ids(ids) => say(
                     format!("Delete {} Zoni drawing(s){}", ids.len(), on(chart)),
@@ -864,8 +897,30 @@ pub fn specs() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
+            name: "get_order_flow",
+            description: "Read-only order flow of a chart from the footprints the app already loaded: per bar (newest last) time, buy and sell volume, delta (buy - sell), cumulative delta and point of control. Footprint exists only for MT5 sources and only for bars the chart has loaded footprints for (switch the chart type to footprint, or scroll there, to load more); otherwise `bars` is empty and `available` false. Never trades.",
+            schema: object(
+                json!({
+                    "chart": chart_field(),
+                    "count": { "type": "integer", "minimum": 1, "maximum": 200 }
+                }),
+                &[],
+            ),
+        },
+        ToolSpec {
+            name: "get_calendar",
+            description: "Read-only economic calendar for this week, as the app already loaded it (Forex Factory): title, country, UTC time, impact, forecast, previous, actual. Filters by `currencies` (e.g. [\"USD\",\"EUR\"]; empty = the active chart symbol's currencies) and `min_impact` (\"High\"|\"Medium\"|\"Low\", default Medium). Use it before analysis to warn about news times; it never trades.",
+            schema: object(
+                json!({
+                    "currencies": { "type": "array", "items": { "type": "string" }, "maxItems": 12 },
+                    "min_impact": { "type": "string", "enum": ["High", "Medium", "Low"] }
+                }),
+                &[],
+            ),
+        },
+        ToolSpec {
             name: "draw",
-            description: "Draw a complete set of educational analysis shapes on the chart in ONE call (up to 20 items; keep it clean at <=12 items with short labels). Zoni scrolls/zooms smoothly, picks real tools from the rail, draws each shape live, animates quick-settings (colour, line style, width, text style/alignment, extend, timeframe visibility, fib/tool settings), and saves the whole batch in one write. Defaults: width=0.5px for crisp lines; fontSize=8px for all text/labels (and 7px specifically for Long/Short Position `be_target` and `targets` lines, solid 0.5px); harmonize colors with the user's chart theme and candle colors; anchor BOS/CHoCH/MSS exactly from the broken swing pivot's timestamp & high/low price to the break candle (`extend_bars: 0`, `textAlign: \"center\"`, `textPosition: \"above\"|\"below\"`); extendFromCurrent=true with extendBars=15 on levels/zones that project forward, except ray, extended and horizontal ray, which already run on and extend only when you pass extend_bars (pass `extend_bars: 0` or `null` to disable; it must be a whole number 0-5000); `level` (PDH/PDL, PWH/PWL, session highs/lows, key levels) draws as a horizontal trendline from `from_time` with extend 15 and a right-aligned label (no infinite horizontal line unless `extend_bars: 0`); `zone` boxes align text right and vertically centered inside. Common optional style/visibility fields accepted on EVERY item: `color`, `fillColor`, `fillOpacity`, `lineStyle` (\"solid\"|\"dashed\"|\"dotted\"), `width` (0.5-10, default 0.5), `textColor`, `fontSize`/`font_size` (6-48), `textAlign` (\"left\"|\"center\"|\"right\"), `textPosition` (\"above\"|\"middle\"|\"below\"|\"top\"|\"bottom\"), `showLabel`, `extendRight`, `extendLeft`, `extendFromCurrent`, `extendBars`/`extend_bars` (0-5000), `visibleTimeframes` (array of timeframe strings, e.g. [\"15m\",\"1h\"], or null for all), `fibLevels` (numbers OR per-level objects `{value, color?, visible?, lineStyle?, width?, label?}` to style individual Fibonacci levels), `fibSettings`, `toolOptions`, `rectangleSettings`, `positionSettings`. Optionally pass `focus` to scroll/zoom first. Supported kinds: `zone` (from_time, to_time|extend_right, top, bottom, label?, color?, opacity?), `level` (price, from_time?, label?, color?, style?), `trendline` (t1, p1, t2, p2, extend?, label?, color?), `fib` (t1, p1, t2, p2, levels?, fibLevels?, color?), `text` (time, price, text, color?), `position` (side: long|short only, entry, stop, target, from_time, to_time?, targets?: up to 4 partial TPs `[{price, percent?, label?, color?, width?, style?, textColor?, fontSize?, textPosition?: \"left\"|\"center\"|\"right\"}]`, be_target?: `{price, label?, color?, width?, style?, textColor?, fontSize?, textPosition?}` or number, profitColor?, lossColor?, textColor?, textPosition?: \"left\"|\"center\"|\"right\", entryLabel?, stopLabel?, targetLabel? — a chart plan only, never an order, so never pass buy/sell), `arrow` (time, price, direction: up|down, text?, color?), and `tool` (or pass any valid tool id directly as `type`/`kind`) for ANY other tool of the rail (channels, pitchforks, fib extension/channel/fans/arcs, Gann, patterns such as xabcd, head-and-shoulders, Elliott waves, shapes, callouts, notes, ranges, anchored VWAP…): {kind:\"tool\", tool:<id>, points:[{time, price},...], text?, color?}. Call drawing_tools first for the ids and how many points each takes. Historical HTF timestamps before the currently loaded LTF bars are allowed, and projection tools (Elliott waves, path, fib/gann/channels, rays) may project up to 45 days ahead (never past the Replay cursor). Drawings belong to the symbol across charts/workspaces. Never send one draw call per shape, and never send draw calls in parallel.",
+            description: "Draw a complete set of educational analysis shapes on the chart in ONE call (up to 20 items; keep it clean at <=12 items with short labels). Zoni scrolls/zooms smoothly, picks real tools from the rail, draws each shape live, animates quick-settings (colour, line style, width, text style/alignment, extend, timeframe visibility, fib/tool settings), and saves the whole batch in one write. Defaults: width=0.5px for crisp lines; fontSize=8px for all text/labels (and 7px specifically for Long/Short Position `be_target` and `targets` lines, solid 0.5px); harmonize colors with the user's chart theme and candle colors; anchor BOS/CHoCH/MSS exactly from the broken swing pivot's timestamp & high/low price to the break candle (`extend_bars: 0`, `textAlign: \"center\"`, `textPosition: \"above\"|\"below\"`); extendFromCurrent=true with extendBars=15 on levels/zones that project forward, except ray, extended and horizontal ray, which already run on and extend only when you pass extend_bars (pass `extend_bars: 0` or `null` to disable; it must be a whole number 0-5000); `level` (PDH/PDL, PWH/PWL, session highs/lows, key levels) draws as a horizontal trendline from `from_time` with extend 15 and a right-aligned label (no infinite horizontal line unless `extend_bars: 0`); `zone` boxes align text right and vertically centered inside. Common optional style/visibility fields accepted on EVERY item: `color`, `fillColor`, `fillOpacity`, `lineStyle` (\"solid\"|\"dashed\"|\"dotted\"), `width` (0.5-10, default 0.5), `textColor`, `fontSize`/`font_size` (6-48), `textAlign` (\"left\"|\"center\"|\"right\"), `textPosition` (\"above\"|\"middle\"|\"below\"|\"top\"|\"bottom\"), `showLabel`, `extendRight`, `extendLeft`, `extendFromCurrent`, `extendBars`/`extend_bars` (0-5000), `visibleTimeframes` (array of timeframe strings, e.g. [\"15m\",\"1h\"], or null for all), `fibLevels` (numbers OR per-level objects `{value, color?, visible?, lineStyle?, width?, label?}` to style individual Fibonacci levels), `fibSettings`, `toolOptions`, `rectangleSettings`, `positionSettings`, and `alert: true` + `alertMessage` on a `level` or `trendline` for a price alert (the app notifies the person when price crosses it; it is never an order). Optionally pass `focus` to scroll/zoom first, and `group` (a short name such as \"xau-h1-2026-12-31\") to keep this analysis together: get_chart_context shows each drawing's group and delete_drawings removes a whole group. Supported kinds: `zone` (from_time, to_time|extend_right, top, bottom, label?, color?, opacity?), `level` (price, from_time?, label?, color?, style?), `trendline` (t1, p1, t2, p2, extend?, label?, color?), `fib` (t1, p1, t2, p2, levels?, fibLevels?, color?), `text` (time, price, text, color?), `position` (side: long|short only, entry, stop, target, from_time, to_time?, targets?: up to 4 partial TPs `[{price, percent?, label?, color?, width?, style?, textColor?, fontSize?, textPosition?: \"left\"|\"center\"|\"right\"}]`, be_target?: `{price, label?, color?, width?, style?, textColor?, fontSize?, textPosition?}` or number, profitColor?, lossColor?, textColor?, textPosition?: \"left\"|\"center\"|\"right\", entryLabel?, stopLabel?, targetLabel? — a chart plan only, never an order, so never pass buy/sell), `arrow` (time, price, direction: up|down, text?, color?), and `tool` (or pass any valid tool id directly as `type`/`kind`) for ANY other tool of the rail (channels, pitchforks, fib extension/channel/fans/arcs, Gann, patterns such as xabcd, head-and-shoulders, Elliott waves, shapes, callouts, notes, ranges, anchored VWAP…): {kind:\"tool\", tool:<id>, points:[{time, price},...], text?, color?}. Call drawing_tools first for the ids and how many points each takes. Historical HTF timestamps before the currently loaded LTF bars are allowed, and projection tools (Elliott waves, path, fib/gann/channels, rays) may project up to 45 days ahead (never past the Replay cursor). Drawings belong to the symbol across charts/workspaces. Never send one draw call per shape, and never send draw calls in parallel.",
             schema: object(
                 json!({
                     "chart": chart_field(),
@@ -883,7 +938,8 @@ pub fn specs() -> Vec<ToolSpec> {
                         "type": "array",
                         "maxItems": 20,
                         "items": { "type": "object" }
-                    }
+                    },
+                    "group": { "type": "string", "maxLength": 64 }
                 }),
                 &["items"],
             ),
@@ -902,13 +958,14 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "delete_drawings",
-            description: "Delete Zoni-authored drawings by `ids` array or pass `ids: \"zoni_all\"` to remove all unlocked Zoni drawings on the chart. User drawings and locked drawings are never deleted.",
+            description: "Delete Zoni-authored drawings by `ids` array, by `group` (one analysis drawn with draw's `group`), or pass `ids: \"zoni_all\"` to remove all unlocked Zoni drawings on the chart. User drawings and locked drawings are never deleted.",
             schema: object(
                 json!({
                     "chart": chart_field(),
-                    "ids": { "description": "Array of drawing ids, or the string \"zoni_all\"" }
+                    "ids": { "description": "Array of drawing ids, or the string \"zoni_all\"" },
+                    "group": { "type": "string", "description": "Remove every Zoni drawing of this analysis group" }
                 }),
-                &["ids"],
+                &[],
             ),
         },
         ToolSpec {
@@ -1230,10 +1287,17 @@ pub fn parse(name: &str, input: &Value) -> Result<Command, String> {
                 return Err(format!("`items` allows at most {MAX_DRAW_ITEMS} items"));
             }
             let items = raw.iter().map(parse_draw_item).collect();
+            let group = input
+                .get("group")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|g| !g.is_empty())
+                .map(|g| g.chars().take(crate::analysis::ZONI_GROUP_MOST).collect());
             Command::Draw {
                 chart: chart(input)?,
                 focus,
                 items,
+                group,
             }
         }
         "update_drawing" => {
@@ -1260,27 +1324,65 @@ pub fn parse(name: &str, input: &Value) -> Result<Command, String> {
             }
         }
         "delete_drawings" => {
-            let target = match input.get("ids") {
-                Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("zoni_all") => {
-                    DeleteTarget::ZoniAll
-                }
-                Some(Value::Array(arr)) => {
-                    let ids: Vec<String> = arr
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect();
-                    if ids.is_empty() {
-                        return Err("`ids` array is empty".into());
+            let group = input
+                .get("group")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|g| !g.is_empty());
+            let target = match (group, input.get("ids")) {
+                (Some(group), None) => DeleteTarget::Group(group.to_string()),
+                (_, ids) => match ids {
+                    Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("zoni_all") => {
+                        DeleteTarget::ZoniAll
                     }
-                    DeleteTarget::Ids(ids)
-                }
-                _ => return Err("`ids` must be an array of ids or \"zoni_all\"".into()),
+                    Some(Value::Array(arr)) => {
+                        let ids: Vec<String> = arr
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        if ids.is_empty() {
+                            return Err("`ids` array is empty".into());
+                        }
+                        DeleteTarget::Ids(ids)
+                    }
+                    _ => {
+                        return Err("pass `ids` (an array or \"zoni_all\") or `group`".into());
+                    }
+                },
             };
             Command::DeleteDrawings {
                 chart: chart(input)?,
                 target,
+            }
+        }
+        "get_order_flow" => Command::GetOrderFlow {
+            chart: chart(input)?,
+            count: whole(input, "count", 60, 1..=200)?,
+        },
+        "get_calendar" => {
+            let currencies = input
+                .get("currencies")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(|c| c.trim().to_ascii_uppercase())
+                        .filter(|c| (2..=4).contains(&c.len()))
+                        .take(12)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let min_impact = match input.get("min_impact").and_then(Value::as_str) {
+                Some(level) if level.eq_ignore_ascii_case("high") => "High",
+                Some(level) if level.eq_ignore_ascii_case("low") => "Low",
+                _ => "Medium",
+            }
+            .to_string();
+            Command::GetCalendar {
+                currencies,
+                min_impact,
             }
         }
         "focus_area" => Command::FocusArea {
@@ -1442,6 +1544,8 @@ fn parse_draw_item_fields(item: &Value) -> Result<DrawItem, String> {
         "toolOptions",
         "positionSettings",
         "rectangleSettings",
+        "alert",
+        "alertMessage",
     ] {
         if let Some(val) = item.get(key) {
             extras.insert(key.into(), val.clone());

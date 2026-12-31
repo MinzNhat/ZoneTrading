@@ -9,8 +9,10 @@ use super::{
 };
 use crate::market::Candle;
 
+/// What the candles in a Position plan's span did with it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Progress {
+    /// Price reached the entry.
     pub filled: bool,
     /// `true` for the target, `false` for the stop.
     pub exit: Option<bool>,
@@ -32,6 +34,7 @@ fn path_of(candle: &Candle) -> [f64; 4] {
     }
 }
 
+/// Walks the candles in the plan's span: entry fill, then stop or target, whichever came first.
 pub fn progress(drawing: &Drawing, candles: &[Candle]) -> Progress {
     let nothing = Progress::default();
     let number = |key| drawing.number(key);

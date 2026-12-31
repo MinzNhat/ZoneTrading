@@ -38,6 +38,93 @@ impl App {
         }
     }
 
+    /// Buy/sell volume per bar from the footprints the chart already loaded; no new request.
+    fn ai_get_order_flow(&mut self, cx: &mut Cx, command: &Command, count: usize) -> String {
+        let place = self.command_place(cx, command);
+        let Some(entry) = self.chart_entry(place) else {
+            return serde_json::json!({ "error": "No chart at this index." }).to_string();
+        };
+        let mut bars = Vec::new();
+        self.with_pane(cx, place, |cx, pane| {
+            bars = pane.footprint_summary(cx, count)
+        });
+        let mut cumulative = 0.0;
+        let rows: Vec<serde_json::Value> = bars
+            .iter()
+            .map(|(time, buy, sell, poc)| {
+                let delta = buy - sell;
+                cumulative += delta;
+                serde_json::json!({
+                    "time": time,
+                    "buy": buy,
+                    "sell": sell,
+                    "delta": delta,
+                    "cumulative_delta": cumulative,
+                    "poc": poc,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "symbol": entry.symbol,
+            "timeframe": entry.timeframe.as_str(),
+            "available": !rows.is_empty(),
+            "bars": rows,
+        })
+        .to_string()
+    }
+
+    /// The week's economic calendar the app already holds, filtered; no new request.
+    fn ai_get_calendar(&mut self, cx: &mut Cx, currencies: &[String], min_impact: &str) -> String {
+        let wanted: Vec<String> = if currencies.is_empty() {
+            let place = self.place(cx);
+            self.chart_entry(place)
+                .map(|entry| {
+                    crate::features::news::feed::calendar_currencies_for_symbol(&entry.symbol)
+                        .into_iter()
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            currencies.to_vec()
+        };
+        let rank = |impact: &str| match impact {
+            "High" => 3,
+            "Medium" => 2,
+            "Low" => 1,
+            _ => 0,
+        };
+        let floor = rank(min_impact);
+        let events: Vec<serde_json::Value> = self
+            .trading
+            .news
+            .iter()
+            .filter(|one| rank(&one.impact) >= floor)
+            .filter(|one| {
+                wanted.is_empty() || wanted.iter().any(|c| c.eq_ignore_ascii_case(&one.country))
+            })
+            .take(80)
+            .map(|one| {
+                serde_json::json!({
+                    "title": one.title,
+                    "country": one.country,
+                    "time": one.utc_seconds(),
+                    "impact": one.impact,
+                    "forecast": one.forecast,
+                    "previous": one.previous,
+                    "actual": one.actual,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "currencies": wanted,
+            "min_impact": min_impact,
+            "loaded": !self.trading.news.is_empty(),
+            "events": events,
+        })
+        .to_string()
+    }
+
     /// Reads candles from in-memory panes, `Market::cache`, `Market::side`, or the 60s `AnalysisCandleCache`.
     fn lookup_cached_candles(
         &mut self,
@@ -92,6 +179,17 @@ impl App {
         None
     }
 
+    /// The chart at `place` as the reads report it: the symbol the chart actually opened (the
+    /// connector id may have been renewed since the workspace saved it), so get_state,
+    /// get_chart_context and get_candles all name the same source.
+    fn chart_entry(&self, place: usize) -> Option<zt_application::workspaces::Chart> {
+        let mut entry = self.workspaces.tabs().active().charts.get(place).cloned()?;
+        if let Some(open) = self.market.open_symbol(place).filter(|s| !s.is_empty()) {
+            entry.symbol = open.to_string();
+        }
+        Some(entry)
+    }
+
     pub(super) fn dispatch_read_call(&mut self, cx: &mut Cx, id: String, command: Command) {
         let now = Cx::monotonic_now();
         match &command {
@@ -104,7 +202,7 @@ impl App {
                 self.ensure_analysis_disclaimer();
                 let place = self.command_place(cx, &command);
                 let _ = chart;
-                let Some(entry) = self.workspaces.tabs().active().charts.get(place).cloned() else {
+                let Some(entry) = self.chart_entry(place) else {
                     self.answer_read_call(cx, &id, "No active chart.".into(), true);
                     return;
                 };
@@ -159,7 +257,7 @@ impl App {
             } => {
                 self.ensure_analysis_disclaimer();
                 let place = self.command_place(cx, &command);
-                let Some(entry) = self.workspaces.tabs().active().charts.get(place).cloned() else {
+                let Some(entry) = self.chart_entry(place) else {
                     self.answer_read_call(cx, &id, "No active chart.".into(), true);
                     return;
                 };
@@ -328,6 +426,11 @@ impl App {
                 include_structure, ..
             } => self.ai_get_chart_context(cx, command, *include_structure),
             Command::GetMarketStructure { .. } => self.ai_get_market_structure(cx, command),
+            Command::GetCalendar {
+                currencies,
+                min_impact,
+            } => self.ai_get_calendar(cx, currencies, min_impact),
+            Command::GetOrderFlow { count, .. } => self.ai_get_order_flow(cx, command, *count),
             _ => self.ai_state(cx).to_string(),
         }
     }
@@ -341,7 +444,7 @@ impl App {
         before: Option<i64>,
     ) -> String {
         let place = self.command_place(cx, command);
-        let Some(entry) = self.workspaces.tabs().active().charts.get(place).cloned() else {
+        let Some(entry) = self.chart_entry(place) else {
             return serde_json::json!({ "error": "No chart at this index." }).to_string();
         };
         let mut replay_now = None;
@@ -414,7 +517,7 @@ impl App {
         let (timeframe, count, pivot_left, pivot_right) =
             (*timeframe, *count, *pivot_left, *pivot_right);
         let place = self.command_place(cx, command);
-        let Some(entry) = self.workspaces.tabs().active().charts.get(place).cloned() else {
+        let Some(entry) = self.chart_entry(place) else {
             return serde_json::json!({ "error": "No chart at this index." }).to_string();
         };
         let mut replay_now = None;
@@ -438,14 +541,22 @@ impl App {
                 .unwrap_or_default();
             let mut bars =
                 filter_replay_candles(&raw, tf.seconds(), entry.timeframe.seconds(), replay_now);
-            // Only closed candles: drop the forming live candle when not in replay on the active TF.
-            if replay_now.is_none() && tf == entry.timeframe && bars.len() > 1 {
-                bars.pop();
+            // Structure uses closed candles only. The bar still forming (by the clock, on any
+            // timeframe) is kept apart: it counts for how far gaps and blocks were filled.
+            let mut live = None;
+            if replay_now.is_none() && bars.len() > 1 {
+                let forming = match (bars.last(), market_clock()) {
+                    (Some(last), Some(clock)) => last.time.value() + tf.seconds() > clock,
+                    _ => tf == entry.timeframe,
+                };
+                if forming {
+                    live = bars.pop();
+                }
             }
             if bars.len() > count {
                 bars = bars[bars.len() - count..].to_vec();
             }
-            let ms = market_structure(&bars, pivot_left, pivot_right);
+            let ms = market_structure_with_live(&bars, live.as_ref(), pivot_left, pivot_right);
             serde_json::json!({
                 "timeframe": tf.as_str(),
                 "bars_used": bars.len(),
@@ -480,7 +591,7 @@ impl App {
         include_structure: bool,
     ) -> String {
         let place = self.command_place(cx, command);
-        let Some(entry) = self.workspaces.tabs().active().charts.get(place).cloned() else {
+        let Some(entry) = self.chart_entry(place) else {
             return serde_json::json!({ "error": "No chart at this index." }).to_string();
         };
         let mut visible = None;
@@ -529,6 +640,9 @@ impl App {
                         .then(|| d.levels()),
                     "locked": d.is_locked(),
                     "author": if is_zoni_drawing(d) { "zoni" } else { "user" },
+                    "position_status": position_status(d, &candles),
+                    "group": zt_assistant::analysis::zoni_group(d),
+                    "alert": d.flag("alertEnabled", false),
                 })
             })
             .collect();
@@ -598,7 +712,11 @@ impl App {
             .iter()
             .enumerate()
             .map(|(place, chart)| {
-                let sym = self.market.symbol(place);
+                let sym = self
+                    .market
+                    .open_symbol(place)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(chart.symbol.as_str());
                 let src = self
                     .market
                     .details_of(sym)
@@ -727,6 +845,29 @@ fn market_clock() -> Option<i64> {
     #[cfg(target_arch = "wasm32")]
     let now = Some(Cx::time_now() as i64);
     now.filter(|secs| *secs > 0)
+}
+
+/// What the candles did with a Position plan: pending, filled (open), tp or sl.
+fn position_status(
+    drawing: &zt_core::drawings::Drawing,
+    candles: &[Candle],
+) -> Option<serde_json::Value> {
+    let kind = drawing.word("type")?;
+    if kind != "long-position" && kind != "short-position" {
+        return None;
+    }
+    let done = zt_core::drawings::position_progress(drawing, candles);
+    let state = match (done.filled, done.exit) {
+        (false, _) => "pending",
+        (true, None) => "filled",
+        (true, Some(true)) => "tp",
+        (true, Some(false)) => "sl",
+    };
+    Some(serde_json::json!({
+        "state": state,
+        "last_price": done.last.map(|(price, _)| price),
+        "last_time": done.last.map(|(_, at)| at as i64),
+    }))
 }
 
 #[cfg(test)]
