@@ -6,6 +6,12 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.15] - 2026-12-31
+
+### Fixed
+- **Zoni MCP reads fresh candles**: `get_candles` and `get_market_structure` no longer answer from stored candles that stopped updating for a timeframe the chart does not show; candles whose newest bar is more than one bar behind the clock are reloaded first.
+- **`last_closed` is judged by the clock**: the newest bar counts as closed only once its time has passed, and every frame now reports `stale` and `as_of`.
+
 ## [1.0.14] - 2026-12-31
 
 ### Added
