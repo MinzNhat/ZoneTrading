@@ -16,6 +16,7 @@ All notable changes are written here. The format follows
 ### Changed
 - News cards and calendar rows are drawn only while visible, so long lists scroll smoothly.
 - A hovered workspace tab shows the same curved frame as the selected tab.
+- An economic calendar that could not be loaded is asked again after 20 s instead of 10 minutes, so it no longer stays empty for a while.
 - Zoni's cursor loads older candles before drawing at a time not yet loaded, and pans again if the drawing is still off screen, so marks no longer jump to the chart's left edge.
 
 ## [1.0.16] - 2026-12-31

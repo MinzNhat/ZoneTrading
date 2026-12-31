@@ -215,6 +215,9 @@ impl TradingController {
             } else if self.news_direct {
                 // The device's own ask failed: the host's copy, right away.
                 self.news_from_host = true;
+            } else if self.news.is_empty() {
+                // Nothing to show yet: ask again soon rather than after the usual wait.
+                self.news_at = Cx::time_now() - NEWS_EVERY + NEWS_RETRY;
             }
         } else if let Some(at) = self.asking_ticks.iter().position(|one| one.0 == call) {
             let (_, symbol) = self.asking_ticks.remove(at);
