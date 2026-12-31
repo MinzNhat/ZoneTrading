@@ -67,7 +67,11 @@ impl Widget for ZoniCursor {
             return DrawStep::done();
         };
         list.begin_overlay_last(cx);
-        let looks = self.looks.clone();
+        let looks = if super::veiled(cx) {
+            Vec::new()
+        } else {
+            self.looks.clone()
+        };
         for look in looks.into_iter().filter(|one| one.shown > 0.01) {
             self.draw_pointer(cx, &look);
         }

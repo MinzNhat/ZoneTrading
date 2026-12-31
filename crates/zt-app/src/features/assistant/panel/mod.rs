@@ -463,6 +463,12 @@ pub struct AssistantPanel {
     /// Where the round Zoni sits when folded; at first the bottom right corner.
     #[rust]
     pill_at: Option<DVec2>,
+    /// Where the round Zoni is (or would be), so folding shrinks toward it.
+    #[rust]
+    pill_spot: Rect,
+    /// The card is opening out of the round Zoni.
+    #[rust]
+    from_pill: bool,
     /// The event this panel already handled before the rest of the window, under a dialog.
     #[rust]
     handled_first: Option<u64>,
@@ -831,8 +837,11 @@ impl Widget for AssistantPanel {
             Some(true) => {
                 if let Some(small) = self.folding.take() {
                     self.small = small;
+                    self.from_pill = !small;
                     self.show_page(cx);
                     self.motion.start(cx, true, MOTION_MS);
+                } else {
+                    self.from_pill = false;
                 }
                 self.apply_motion(cx);
             }
@@ -1043,7 +1052,11 @@ impl Widget for AssistantPanel {
         layer.begin_popup_overlay(cx);
         let pass = cx.current_pass_size();
         cx.begin_root_turtle(pass, Layout::flow_down());
-        let step = self.draw_card(cx, scope, walk, room);
+        let step = if super::veiled(cx) {
+            DrawStep::done()
+        } else {
+            self.draw_card(cx, scope, walk, room)
+        };
         cx.end_pass_sized_turtle();
         layer.end(cx);
         self.layer = Some(layer);
@@ -1126,8 +1139,19 @@ impl AssistantPanel {
         let Some(layer) = &self.layer else {
             return;
         };
-        let middle = self.drawn_at.center();
-        self.motion.apply(cx, layer, middle, 0.92, dvec2(0.0, 10.0));
+        // Folding shrinks the card into the round Zoni and opening grows it out of it, so the
+        // eye follows where the chat went.
+        let to_pill = !self.small && (self.folding == Some(true) || self.from_pill);
+        if to_pill && self.pill_spot.size.x > 0.0 {
+            self.motion
+                .apply(cx, layer, self.pill_spot.center(), 0.08, dvec2(0.0, 0.0));
+        } else if self.small {
+            let middle = self.drawn_at.center();
+            self.motion.apply(cx, layer, middle, 0.4, dvec2(0.0, 0.0));
+        } else {
+            let middle = self.drawn_at.center();
+            self.motion.apply(cx, layer, middle, 0.92, dvec2(0.0, 10.0));
+        }
     }
 
     fn draw_card(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk, room: Rect) -> DrawStep {
@@ -1177,6 +1201,15 @@ impl AssistantPanel {
         );
         let most = room.pos + room.size - box_size - dvec2(EDGE, EDGE);
         let corner = most - dvec2(8.0, 8.0);
+        let pill_most = room.pos + room.size - dvec2(40.0, 40.0) - dvec2(EDGE, EDGE);
+        let pill = self.pill_at.unwrap_or(pill_most - dvec2(8.0, 8.0));
+        self.pill_spot = Rect {
+            pos: dvec2(
+                pill.x.min(pill_most.x).max(room.pos.x + EDGE),
+                pill.y.min(pill_most.y).max(room.pos.y + EDGE),
+            ),
+            size: dvec2(40.0, 40.0),
+        };
         let at = if self.small {
             self.pill_at.unwrap_or(corner)
         } else {

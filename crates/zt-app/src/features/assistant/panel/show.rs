@@ -101,6 +101,22 @@ impl AssistantPanelRef {
         }
     }
 
+    /// Shows the round Zoni straight away, without opening the chat first.
+    pub fn open_small(&self, cx: &mut Cx) {
+        if let Some(mut panel) = self.borrow_mut() {
+            if panel.view.visible && !panel.leaving {
+                return;
+            }
+            panel.view.visible = true;
+            panel.leaving = false;
+            panel.folding = None;
+            panel.small = true;
+            panel.from_pill = false;
+            panel.show_page(cx);
+            panel.motion.start(cx, true, MOTION_MS);
+        }
+    }
+
     pub fn close(&self, cx: &mut Cx) {
         if let Some(mut panel) = self.borrow_mut() {
             if !panel.view.visible || panel.leaving {

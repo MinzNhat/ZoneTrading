@@ -192,6 +192,16 @@ impl App {
 
     pub(super) fn dispatch_read_call(&mut self, cx: &mut Cx, id: String, command: Command) {
         let now = Cx::monotonic_now();
+        // A chart that is not open is an error, as for draw, not a quiet read of another one.
+        let count = self.charts(cx).len();
+        if let Some(asked) = command.chart().filter(|one| *one >= count) {
+            let why = format!(
+                "There is no chart {}: this workspace has {count} chart(s), numbered from 1.",
+                asked + 1
+            );
+            self.answer_read_call(cx, &id, why, true);
+            return;
+        }
         match &command {
             Command::GetCandles {
                 chart,
@@ -240,6 +250,7 @@ impl App {
                         self.zoni.assistant.read_tick = cx.start_interval(0.25);
                     }
                     self.zoni.assistant.pending_reads.push(PendingRead {
+                        failed: Vec::new(),
                         id,
                         command,
                         symbol: entry.symbol,
@@ -275,6 +286,9 @@ impl App {
                 {
                     self.zoni.assistant.read_tick = cx.start_interval(0.25);
                 }
+                // The chat and Zoni's pointers stay out of the picture.
+                cx.global::<crate::features::assistant::ShotVeil>().on = true;
+                cx.redraw_all();
                 let capture = cx.capture_next_frame();
                 self.zoni
                     .assistant
@@ -334,6 +348,7 @@ impl App {
                         self.zoni.assistant.read_tick = cx.start_interval(0.25);
                     }
                     self.zoni.assistant.pending_reads.push(PendingRead {
+                        failed: Vec::new(),
                         id,
                         command,
                         symbol: entry.symbol,
@@ -355,6 +370,7 @@ impl App {
     /// Finishes `screenshot_chart` calls whose frame has been captured.
     fn poll_shots(&mut self, cx: &mut Cx) {
         let now = Cx::monotonic_now();
+        let before = self.zoni.assistant.shots.len();
         for shot in std::mem::take(&mut self.zoni.assistant.shots) {
             let outcome = match shot.capture.take() {
                 Some(result) => result.and_then(|png| crop_png(&png, shot.crop, shot.dpi)),
@@ -386,6 +402,10 @@ impl App {
                 Err(why) => self.zoni.assistant.mcp.answer(cx, call, &why, true),
             }
         }
+        if before > 0 && self.zoni.assistant.shots.is_empty() {
+            cx.global::<crate::features::assistant::ShotVeil>().on = false;
+            cx.redraw_all();
+        }
     }
 
     pub(super) fn poll_pending_reads(&mut self, cx: &mut Cx) {
@@ -403,6 +423,8 @@ impl App {
         let mut ready = Vec::new();
         let mut still = Vec::new();
         for mut pending in std::mem::take(&mut self.zoni.assistant.pending_reads) {
+            let mut failed = Vec::new();
+            let settled = now - pending.started_at > READ_SETTLE_SECS;
             pending.needed.retain(|tf| {
                 // Wait for the answer that was asked for, not the old candles still stored.
                 if self.market.side_loading(&pending.symbol, *tf) {
@@ -414,10 +436,15 @@ impl App {
                         .candle_cache
                         .put(&pending.symbol, *tf, side.to_vec(), now);
                     false
+                } else if settled {
+                    // Asked, answered, and still nothing: this source has no such candles.
+                    failed.push(*tf);
+                    false
                 } else {
                     true
                 }
             });
+            pending.failed.extend(failed);
             let expired = now - pending.started_at >= 30.0;
             if pending.needed.is_empty() || expired {
                 if expired {
@@ -436,7 +463,7 @@ impl App {
         self.zoni.assistant.pending_reads = still;
         for pending in ready {
             let answer = self.ai_read(cx, &pending.command);
-            if pending.needed.is_empty() {
+            if pending.needed.is_empty() && pending.failed.is_empty() {
                 self.answer_read_call(cx, &pending.id, answer, false);
             } else {
                 // Always return pure JSON with structured `errors` so MCP callers never fail JSON.parse.
@@ -449,6 +476,12 @@ impl App {
                             "error": format!("Timed out loading candles for {} of {} after 30s", tf.as_str(), pending.symbol),
                         })
                     })
+                    .chain(pending.failed.iter().map(|tf| {
+                        serde_json::json!({
+                            "timeframe": tf.as_str(),
+                            "error": format!("{} has no {} candles from its source", pending.symbol, tf.as_str()),
+                        })
+                    }))
                     .collect();
                 let mut payload = serde_json::from_str::<serde_json::Value>(&answer)
                     .unwrap_or_else(|_| serde_json::json!({ "raw": answer }));
@@ -933,8 +966,9 @@ fn position_status(
     drawing: &zt_core::drawings::Drawing,
     candles: &[Candle],
 ) -> Option<serde_json::Value> {
+    // Saved plans are `position` with a `side`; the tool names are accepted as well.
     let kind = drawing.word("type")?;
-    if kind != "long-position" && kind != "short-position" {
+    if !matches!(kind, "position" | "long-position" | "short-position") {
         return None;
     }
     let done = zt_core::drawings::position_progress(drawing, candles);
@@ -950,6 +984,9 @@ fn position_status(
         "last_time": done.last.map(|(_, at)| at as i64),
     }))
 }
+
+/// A timeframe whose fetch has finished this long after the call without candles failed.
+const READ_SETTLE_SECS: f64 = 1.5;
 
 /// Room below and beside the plot kept in a chart picture: the time and price axes.
 const SHOT_PRICE_AXIS: f64 = 72.0;

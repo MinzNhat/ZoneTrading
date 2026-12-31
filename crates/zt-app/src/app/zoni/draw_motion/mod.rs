@@ -34,7 +34,9 @@ const PAN_DURATION_SECS: f64 = 0.32;
 const FLY_DURATION_SECS: f64 = 0.18;
 const TAP_DURATION_SECS: f64 = 0.12;
 const DRAG_DURATION_SECS: f64 = 0.26;
-const HANDLE_DRAG_SECS: f64 = 0.18;
+const HANDLE_DRAG_SECS: f64 = 0.3;
+/// Moving from the let-go target to the stop knob takes this share of a handle drag.
+const SL_MOVE_SHARE: f64 = 0.6;
 const TYPE_CHAR_SECS: f64 = 0.020;
 const TYPE_FAST_CHAR_SECS: f64 = 0.008;
 const TYPE_FAST_THRESHOLD: usize = 40;
@@ -757,9 +759,10 @@ impl DrawMotion {
                     end_px = p;
                 }
                 if let Some((_, tp, sl, from_t, to_t)) = prep.position_legs {
-                    tp_px = pane.screen_point_in_plot(cx, to_t, tp, PLOT_EDGE_MARGIN_PX);
-                    sl_px = pane.screen_point_in_plot(cx, to_t, sl, PLOT_EDGE_MARGIN_PX);
+                    // The target and stop knobs sit in the middle of the box.
                     let mid_t = (from_t + to_t) * 0.5;
+                    tp_px = pane.screen_point_in_plot(cx, mid_t, tp, PLOT_EDGE_MARGIN_PX);
+                    sl_px = pane.screen_point_in_plot(cx, mid_t, sl, PLOT_EDGE_MARGIN_PX);
                     for &lvl_price in &prep.position_extra_levels {
                         if let Some(p) =
                             pane.screen_point_in_plot(cx, mid_t, lvl_price, PLOT_EDGE_MARGIN_PX)

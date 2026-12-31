@@ -221,11 +221,24 @@ impl App {
         else {
             return Err(format!("There is no workspace named {name}."));
         };
+        if !self.workspaces.can_delete(id) {
+            return Err(format!(
+                "Not deleted: {name} is still being saved. Try again in a few seconds."
+            ));
+        }
         let bearer = self.auth.bearer();
+        let signed_in = bearer.is_some();
         self.workspaces.delete(cx, id, bearer);
         self.load_chart(cx);
         self.refresh(cx);
-        Ok("Done.".into())
+        Ok(if signed_in {
+            format!(
+                "Asked the server to delete {name}. It is gone once the server agrees, usually \
+                 within a second: check with get_state before saying it is deleted."
+            )
+        } else {
+            "Deleted.".into()
+        })
     }
 
     /// Closes any open Zoni guide overlay.
