@@ -63,6 +63,33 @@ fn item_keys(kind: &str) -> Option<&'static [&'static str]> {
     Some(own)
 }
 
+/// An alert is `true` or `false` and only goes on a level or trendline; its message is text.
+/// Anything else is refused, not quietly dropped.
+fn check_alert_fields(
+    fields: &serde_json::Map<String, Value>,
+    alertable: bool,
+) -> Result<(), String> {
+    for key in ["alert", "alertEnabled"] {
+        let Some(value) = fields.get(key) else {
+            continue;
+        };
+        let on = value
+            .as_bool()
+            .ok_or_else(|| format!("{key} must be true or false"))?;
+        if on && !alertable {
+            return Err(format!(
+                "{key}: price alerts go only on a level (horizontal line) or a trendline"
+            ));
+        }
+    }
+    if let Some(message) = fields.get("alertMessage") {
+        if !message.is_string() {
+            return Err("alertMessage must be text".into());
+        }
+    }
+    Ok(())
+}
+
 /// Unknown keys on a draw item, named so the AI can fix its call.
 pub fn check_item_keys(item: &Value) -> Result<(), String> {
     let Some(map) = item.as_object() else {
@@ -106,6 +133,7 @@ pub fn check_item_keys(item: &Value) -> Result<(), String> {
         "alert",
         "alertMessage",
     ];
+    check_alert_fields(map, matches!(kind.as_str(), "level" | "trendline"))?;
     let unknown: Vec<&str> = map
         .keys()
         .map(String::as_str)
@@ -639,6 +667,7 @@ pub fn check_update(
         ));
     }
     check_style_fields(fields)?;
+    check_alert_fields(fields, zt_core::drawings::alerts::can_alert(drawing))?;
     let kind = drawing.kind();
     for (key, value) in fields {
         match key.as_str() {
@@ -783,5 +812,21 @@ mod tests {
         assert!(check_draw_item(&zone).is_err());
         assert!(check_item_keys(&json!({ "type": "zone", "colour": "#fff" })).is_err());
         assert!(check_price_in_band("price", 1e12, Some((1.0, 100.0))).is_err());
+    }
+
+    #[test]
+    fn alerts_are_refused_where_they_cannot_go() {
+        let level = json!({ "type": "level", "price": 1.0, "alert": true, "alertMessage": "hi" });
+        assert!(check_item_keys(&level).is_ok());
+        let zone =
+            json!({ "type": "zone", "from_time": 1.0, "top": 2.0, "bottom": 1.0, "alert": true });
+        assert!(check_item_keys(&zone).is_err());
+        let off =
+            json!({ "type": "zone", "from_time": 1.0, "top": 2.0, "bottom": 1.0, "alert": false });
+        assert!(check_item_keys(&off).is_ok());
+        let word = json!({ "type": "trendline", "alert": "co" });
+        assert!(check_item_keys(&word).is_err());
+        let message = json!({ "type": "level", "price": 1.0, "alertMessage": 5 });
+        assert!(check_item_keys(&message).is_err());
     }
 }

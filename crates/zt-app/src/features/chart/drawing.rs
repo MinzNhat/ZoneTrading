@@ -601,6 +601,9 @@ impl CandleChart {
         let preview = self.board.preview(&plane, &mut measure);
         let shapes = self.board.show(&plane, &mut measure).iter();
         let shapes = shapes.chain(&preview);
+        // A Zoni preview with a drawing's id stands in for it while Zoni pulls its knobs.
+        let stand_ins: Vec<&str> = self.zoni_previews.iter().map(|d| d.id()).collect();
+        let shapes = shapes.filter(|shape| !stand_ins.contains(&shape.id.as_str()));
         for shape in shapes {
             tags.extend(shape.tags.iter().copied());
             marks.extend(shape.marks.iter().cloned());

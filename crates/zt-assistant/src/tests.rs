@@ -482,6 +482,9 @@ fn calendar_and_order_flow_reads_need_no_confirmation() {
         Command::GetCalendar { ref currencies, ref min_impact }
             if currencies == &["USD".to_string()] && min_impact == "High"
     ));
+    assert!(parse("get_candles", &json!({ "before": -5 })).is_err());
+    assert!(parse("get_candles", &json!({ "before": "soon" })).is_err());
+    assert!(parse("get_candles", &json!({ "before": 1_767_225_600 })).is_ok());
     let flow = parse("get_order_flow", &json!({ "count": 30 })).unwrap();
     assert!(flow.is_read_only());
 }

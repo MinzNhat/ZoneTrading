@@ -360,6 +360,51 @@ impl App {
             }
             Command::GetChartContext { .. } => {
                 self.ensure_analysis_disclaimer();
+                // Position plans are judged on one-minute candles, whatever the chart shows:
+                // fetch them first when the chart has plans and they are not at hand.
+                let place = self.command_place(cx, &command);
+                if let Some(entry) = self.chart_entry(place) {
+                    let mut plans = false;
+                    self.with_pane(cx, place, |cx, pane| {
+                        plans = pane.board_drawings(cx).iter().any(is_position_plan);
+                    });
+                    let fine = status_timeframe();
+                    let coarse = entry.timeframe.seconds() > fine.seconds();
+                    let data_now = market_clock();
+                    if plans
+                        && coarse
+                        && self
+                            .lookup_cached_candles(cx, &entry.symbol, fine, now, data_now)
+                            .is_none()
+                    {
+                        if self
+                            .zoni
+                            .assistant
+                            .candle_cache
+                            .begin_fetch(&entry.symbol, fine)
+                        {
+                            self.market.fetch_analysis_candles(
+                                cx,
+                                &entry.symbol,
+                                fine,
+                                STATUS_CANDLES,
+                                true,
+                            );
+                        }
+                        if self.zoni.assistant.pending_reads.is_empty() {
+                            self.zoni.assistant.read_tick = cx.start_interval(0.25);
+                        }
+                        self.zoni.assistant.pending_reads.push(PendingRead {
+                            failed: Vec::new(),
+                            id,
+                            command,
+                            symbol: entry.symbol,
+                            needed: vec![fine],
+                            started_at: now,
+                        });
+                        return;
+                    }
+                }
             }
             _ => {}
         }
@@ -721,6 +766,26 @@ impl App {
             replay_now = pane.replay_cursor(cx);
         });
         let current_price = candles.last().map(|c| c.close);
+        // Plans are judged on one-minute candles when the chart shows a longer timeframe, cut
+        // at the replay's moment like the chart's own.
+        let fine_tf = status_timeframe();
+        let fine = (entry.timeframe.seconds() > fine_tf.seconds())
+            .then(|| {
+                self.lookup_cached_candles(
+                    cx,
+                    &entry.symbol,
+                    fine_tf,
+                    Cx::monotonic_now(),
+                    market_clock(),
+                )
+            })
+            .flatten()
+            .map(|bars| {
+                bars.into_iter()
+                    .filter(|bar| replay_now.is_none_or(|at| bar.time.value() <= at))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|bars| !bars.is_empty());
         let drawings: Vec<serde_json::Value> = drawings_raw
             .iter()
             .map(|d| {
@@ -754,9 +819,10 @@ impl App {
                         .then(|| d.levels()),
                     "locked": d.is_locked(),
                     "author": if is_zoni_drawing(d) { "zoni" } else { "user" },
-                    "position_status": position_status(d, &candles),
+                    "position_status": position_status(d, fine.as_deref(), &candles),
                     "group": zt_assistant::analysis::zoni_group(d),
                     "alert": d.flag("alertEnabled", false),
+                    "alertMessage": d.word("alertMessage"),
                 })
             })
             .collect();
@@ -961,17 +1027,38 @@ fn market_clock() -> Option<i64> {
     now.filter(|secs| *secs > 0)
 }
 
-/// What the candles did with a Position plan: pending, filled (open), tp or sl.
+/// The timeframe Position plans are judged on.
+fn status_timeframe() -> Timeframe {
+    Timeframe::parse("1m").expect("1m is a timeframe")
+}
+
+/// One-minute candles fetched to judge plans: a day of them.
+const STATUS_CANDLES: usize = 1500;
+
+/// Saved plans are `position` with a `side`; the tool names are accepted as well.
+fn is_position_plan(drawing: &zt_core::drawings::Drawing) -> bool {
+    drawing
+        .word("type")
+        .is_some_and(|kind| matches!(kind, "position" | "long-position" | "short-position"))
+}
+
+/// What the candles did with a Position plan: pending, filled (open), tp or sl. One-minute
+/// candles decide when they reach back to the plan's start, so the answer is the same on
+/// every timeframe; otherwise the chart's own candles do.
 fn position_status(
     drawing: &zt_core::drawings::Drawing,
+    fine: Option<&[Candle]>,
     candles: &[Candle],
 ) -> Option<serde_json::Value> {
-    // Saved plans are `position` with a `side`; the tool names are accepted as well.
-    let kind = drawing.word("type")?;
-    if !matches!(kind, "position" | "long-position" | "short-position") {
+    if !is_position_plan(drawing) {
         return None;
     }
-    let done = zt_core::drawings::position_progress(drawing, candles);
+    let start = drawing.number("time").unwrap_or(f64::MAX) as i64;
+    let (bars, timeframe) = match fine {
+        Some(fine) if fine.first().is_some_and(|bar| bar.time.value() <= start) => (fine, "1m"),
+        _ => (candles, "chart"),
+    };
+    let done = zt_core::drawings::position_progress(drawing, bars);
     let state = match (done.filled, done.exit) {
         (false, _) => "pending",
         (true, None) => "filled",
@@ -982,6 +1069,7 @@ fn position_status(
         "state": state,
         "last_price": done.last.map(|(price, _)| price),
         "last_time": done.last.map(|(_, at)| at as i64),
+        "judged_on": timeframe,
     }))
 }
 

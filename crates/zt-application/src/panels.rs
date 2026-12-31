@@ -56,7 +56,7 @@ pub fn read_depth(body: &[u8]) -> Vec<Level> {
 }
 
 /// One item of the economic news calendar.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct News {
     /// What is announced.
     pub title: String,

@@ -227,7 +227,21 @@ impl DrawItem {
         match raw {
             Some(0) => None,
             Some(n) => Some(n.min(5_000)),
+            // Rays and extended lines already run on: they stop only when asked to.
+            None if self.runs_on() => None,
             None => Some(DEFAULT_ZONI_EXTEND_BARS),
+        }
+    }
+
+    /// A ray, extended line or horizontal ray, or a trendline extended on its right.
+    fn runs_on(&self) -> bool {
+        match self {
+            Self::Tool { tool, .. } => zt_core::drawings::Tool::of(tool)
+                .is_some_and(|one| matches!(one.id, "ray" | "extended" | "horizontal-ray")),
+            Self::Trendline { extend, .. } => {
+                matches!(extend.as_deref(), Some("right" | "both"))
+            }
+            _ => false,
         }
     }
 

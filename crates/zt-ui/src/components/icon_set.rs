@@ -289,7 +289,7 @@ impl Icon {
             Self::Layers => "<path d='M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z'/><path d='M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12'/><path d='M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'/>",
             Self::Plus => "<path d='M5 12h14'/><path d='M12 5v14'/>",
             Self::Minus => "<path d='M5 12h14'/>",
-            Self::ArrowDownRight => "<path d='M17 6v11H6'/>",
+            Self::ArrowDownRight => "<path d='M17 6v5a6 6 0 0 1-6 6H6'/>",
             Self::QuickBarOn => "<rect x='2' y='6' width='20' height='12' rx='2'/><path d='M8 9v6m-2-2 2 2 2-2M16 15V9m-2 2 2-2 2 2'/>",
             Self::QuickBarOff => "<path d='m3 3 18 18M8 6h12a2 2 0 0 1 2 2v8M16 18H4a2 2 0 0 1-2-2V8'/>",
             Self::ArrowUpDown => "<path d='m21 16-4 4-4-4'/><path d='M17 20V4'/><path d='m3 8 4-4 4 4'/><path d='M7 4v16'/>",

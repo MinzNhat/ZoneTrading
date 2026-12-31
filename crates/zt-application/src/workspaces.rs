@@ -462,6 +462,13 @@ impl Workspaces {
         self.settle();
     }
 
+    /// Forgets the edits of one that is about to be deleted: nothing of it is sent again.
+    pub fn drop_edits(&mut self, id: WorkspaceId) {
+        if let Some(one) = self.all.iter_mut().find(|one| one.id == id) {
+            one.dirty = false;
+        }
+    }
+
     /// Deletes it for good.
     pub fn remove(&mut self, id: WorkspaceId) {
         self.all.retain(|one| one.id != id);

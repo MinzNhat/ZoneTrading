@@ -1254,7 +1254,19 @@ pub fn parse(name: &str, input: &Value) -> Result<Command, String> {
         "get_candles" => {
             let tfs = parse_tf_list(input, "timeframes")?;
             let count = whole(input, "count", 200, 1..=500)?;
-            let before = input.get("before").and_then(Value::as_i64);
+            let before = match input.get("before") {
+                None | Some(Value::Null) => None,
+                Some(value) => match value.as_i64() {
+                    // Seconds since 1970, after the first candles any source keeps.
+                    Some(at) if at >= 86_400 => Some(at),
+                    _ => {
+                        return Err(
+                            "`before` must be a time in UTC seconds since 1970 (for example 1767225600)"
+                                .into(),
+                        )
+                    }
+                },
+            };
             Command::GetCandles {
                 chart: chart(input)?,
                 timeframes: tfs,
