@@ -260,6 +260,8 @@ impl Default for KeptTarget {
 
 /// News is asked again after this many seconds.
 const NEWS_EVERY: f64 = 600.0;
+/// While the calendar is still empty, a failed ask is tried again after this many seconds.
+const NEWS_RETRY: f64 = 20.0;
 /// The economic calendar's public weekly feed (Forex Factory).
 const NEWS_FEED: &str = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
 
