@@ -45,8 +45,13 @@ impl App {
         symbol: &str,
         tf: Timeframe,
         now: f64,
+        data_now: Option<i64>,
     ) -> Option<Vec<Candle>> {
         let short = zt_core::market::symbols::short_name(symbol);
+        // Stored candles (not a live pane) whose newest bar is too old for the market clock are
+        // passed over, so the caller asks the server again instead of analysing old bars.
+        let usable =
+            |candles: &[Candle]| data_now.is_none_or(|clock| !candles_stale(candles, tf, clock));
         // 1. Check any open pane showing this (symbol, tf) — also match by bare symbol if connector ID rotated.
         let open = self.workspaces.tabs().active().clone();
         for (idx, chart) in open.charts.iter().enumerate() {
@@ -62,10 +67,12 @@ impl App {
         }
         // 2. Check the 60-second page-memory analysis cache.
         if let Some(cached) = self.zoni.assistant.candle_cache.get(symbol, tf, now, None) {
-            return Some(cached.to_vec());
+            if usable(cached) {
+                return Some(cached.to_vec());
+            }
         }
         // 3. Check Market's existing in-memory chart cache (from read_ahead / previous chart switches).
-        if let Some(cached) = self.market.cached_candles(symbol, tf) {
+        if let Some(cached) = self.market.cached_candles(symbol, tf).filter(|c| usable(c)) {
             let owned = cached.to_vec();
             self.zoni
                 .assistant
@@ -74,7 +81,7 @@ impl App {
             return Some(owned);
         }
         // 4. Check Market's existing in-memory side candles.
-        if let Some(side) = self.market.side(symbol, tf) {
+        if let Some(side) = self.market.side(symbol, tf).filter(|c| usable(c)) {
             let owned = side.to_vec();
             self.zoni
                 .assistant
@@ -106,10 +113,11 @@ impl App {
                 } else {
                     timeframes.clone()
                 };
+                let data_now = market_clock();
                 let mut missing = Vec::new();
                 for tf in &wanted {
                     if self
-                        .lookup_cached_candles(cx, &entry.symbol, *tf, now)
+                        .lookup_cached_candles(cx, &entry.symbol, *tf, now, data_now)
                         .is_none()
                     {
                         missing.push(*tf);
@@ -119,8 +127,13 @@ impl App {
                             .candle_cache
                             .begin_fetch(&entry.symbol, *tf)
                         {
-                            self.market
-                                .fetch_analysis_candles(cx, &entry.symbol, *tf, *count);
+                            self.market.fetch_analysis_candles(
+                                cx,
+                                &entry.symbol,
+                                *tf,
+                                *count,
+                                true,
+                            );
                         }
                     }
                 }
@@ -155,10 +168,11 @@ impl App {
                 } else {
                     vec![timeframe.unwrap_or(entry.timeframe)]
                 };
+                let data_now = market_clock();
                 let mut missing = Vec::new();
                 for tf in &wanted {
                     if self
-                        .lookup_cached_candles(cx, &entry.symbol, *tf, now)
+                        .lookup_cached_candles(cx, &entry.symbol, *tf, now, data_now)
                         .is_none()
                     {
                         missing.push(*tf);
@@ -168,8 +182,13 @@ impl App {
                             .candle_cache
                             .begin_fetch(&entry.symbol, *tf)
                         {
-                            self.market
-                                .fetch_analysis_candles(cx, &entry.symbol, *tf, *count);
+                            self.market.fetch_analysis_candles(
+                                cx,
+                                &entry.symbol,
+                                *tf,
+                                *count,
+                                true,
+                            );
                         }
                     }
                 }
@@ -206,6 +225,10 @@ impl App {
         let mut still = Vec::new();
         for mut pending in std::mem::take(&mut self.zoni.assistant.pending_reads) {
             pending.needed.retain(|tf| {
+                // Wait for the answer that was asked for, not the old candles still stored.
+                if self.market.side_loading(&pending.symbol, *tf) {
+                    return true;
+                }
                 if let Some(side) = self.market.side(&pending.symbol, *tf) {
                     self.zoni
                         .assistant
@@ -341,17 +364,29 @@ impl App {
             .and_then(|d| d.tick_size)
             .filter(|t| *t > 0.0)
             .unwrap_or(0.01);
+        let data_now = market_clock();
         let mut frames = Vec::with_capacity(wanted.len());
         for tf in wanted {
             let raw = self
-                .lookup_cached_candles(cx, &entry.symbol, tf, now)
+                .lookup_cached_candles(cx, &entry.symbol, tf, now, None)
                 .unwrap_or_default();
             let mut filtered = filter_replay_candles(&raw, tf.seconds(), chart_tf_secs, replay_now);
             if let Some(upper) = before {
                 filtered.retain(|c| c.time.value() <= upper);
             }
-            let last_closed = replay_now.is_some() || tf != entry.timeframe;
+            // Closed only when the market clock has passed the end of the newest bar: a 5m bar
+            // that stopped updating mid-way is still open, whatever chart it came from.
+            let newest = filtered.last().map(|c| c.time.value());
+            let last_closed = replay_now.is_some()
+                || match (newest, data_now) {
+                    (Some(open), Some(clock)) => open + tf.seconds() <= clock,
+                    _ => false,
+                };
+            let stale = replay_now.is_none()
+                && data_now.is_some_and(|clock| candles_stale(&filtered, tf, clock));
             frames.push(CandleFrameInput {
+                stale,
+                as_of: data_now,
                 timeframe: tf.as_str().to_string(),
                 symbol: entry.symbol.clone(),
                 source: source.clone(),
@@ -399,7 +434,7 @@ impl App {
         let bare = zt_core::market::symbols::short_name(&entry.symbol).to_string();
         let mut compute_one = |this: &mut Self, tf: Timeframe| -> serde_json::Value {
             let raw = this
-                .lookup_cached_candles(cx, &entry.symbol, tf, now)
+                .lookup_cached_candles(cx, &entry.symbol, tf, now, None)
                 .unwrap_or_default();
             let mut bars =
                 filter_replay_candles(&raw, tf.seconds(), entry.timeframe.seconds(), replay_now);
@@ -669,5 +704,55 @@ impl App {
             "enabled": one.is_enabled(),
             "inputs": inputs,
         })
+    }
+}
+
+/// Whether the newest of `candles` (interval `tf`) is older than a live market allows at
+/// `clock`: more than one whole bar behind the bar that should be forming.
+fn candles_stale(candles: &[Candle], tf: Timeframe, clock: i64) -> bool {
+    candles
+        .last()
+        .is_some_and(|newest| newest.time.value() + 2 * tf.seconds() <= clock)
+}
+
+/// The market clock, unix seconds in UTC: candles from the server are UTC (MT5 broker time
+/// is converted there), so the computer's clock tells how old the newest bar really is.
+/// A chart whose own feed stopped is caught too, which the chart's last bar cannot show.
+fn market_clock() -> Option<i64> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs() as i64);
+    #[cfg(target_arch = "wasm32")]
+    let now = Some(Cx::time_now() as i64);
+    now.filter(|secs| *secs > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zt_core::market::UtcSeconds;
+
+    fn bar(time: i64) -> Candle {
+        Candle {
+            time: UtcSeconds::new(time).expect("valid time"),
+            open: 1.0,
+            high: 1.0,
+            low: 1.0,
+            close: 1.0,
+            volume: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_five_minute_frame_stuck_for_fifty_minutes_is_stale() {
+        let m5 = Timeframe::parse("5m").expect("5m is a timeframe");
+        // Newest 5m bar opened 9:40, the clock reads 10:30: the feed stopped.
+        let stuck = [bar(9 * 3600 + 40 * 60)];
+        assert!(candles_stale(&stuck, m5, 10 * 3600 + 30 * 60));
+        // At 9:44 the 9:40 bar is simply still forming.
+        assert!(!candles_stale(&stuck, m5, 9 * 3600 + 44 * 60));
+        assert!(!candles_stale(&[], m5, 10 * 3600));
     }
 }

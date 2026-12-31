@@ -629,6 +629,7 @@ impl MarketController {
         symbol: &str,
         timeframe: Timeframe,
         limit: usize,
+        renew: bool,
     ) {
         if symbol.is_empty() {
             return;
@@ -636,7 +637,8 @@ impl MarketController {
         let limit = limit.clamp(20, 500);
         let key = (symbol.to_string(), timeframe);
         if let Some(existing) = self.sides.iter().find(|one| one.key == key) {
-            if existing.candles.len() >= limit {
+            // Enough candles already, unless the newest ones are known to be old.
+            if existing.candles.len() >= limit && !renew {
                 return;
             }
         }
@@ -671,6 +673,22 @@ impl MarketController {
             }
         }
         self.ask(cx, 0, Ask::Side, path);
+    }
+
+    /// Whether the side candles of `symbol` at `timeframe` are still being asked for.
+    pub fn side_loading(&self, symbol: &str, timeframe: Timeframe) -> bool {
+        let Some(side) = self
+            .sides
+            .iter()
+            .find(|one| one.key.0 == symbol && one.key.1 == timeframe)
+        else {
+            return false;
+        };
+        let asked = |path: &str| {
+            self.queue.iter().any(|one| one.2 == path)
+                || self.side_paths.iter().any(|one| one.1 == path)
+        };
+        asked(&side.path) || asked(&side.fresh_path)
     }
 
     /// Whether side candles arrived since the last call.
