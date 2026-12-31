@@ -160,6 +160,10 @@ pub struct CandleFrameInput {
     pub tick_size: f64,
     /// The newest candle has closed.
     pub last_closed: bool,
+    /// The newest candle is older than the market clock allows: the data may have stopped.
+    pub stale: bool,
+    /// The market clock (unix seconds) the frame was judged against, when known.
+    pub as_of: Option<i64>,
     /// The candles, oldest first.
     pub candles: Vec<Candle>,
 }
@@ -205,6 +209,8 @@ pub fn encode_candles_bundle(
                 "timezone": f.timezone,
                 "tick_size": f.tick_size,
                 "last_closed": f.last_closed,
+                "stale": f.stale,
+                "as_of": f.as_of,
                 "count": rows.len(),
                 "truncated": truncated || take < available.min(cap),
                 "columns": ["t", "o", "h", "l", "c", "v"],

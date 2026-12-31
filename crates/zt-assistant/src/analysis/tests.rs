@@ -209,6 +209,8 @@ fn candles_bundle_enforces_40kb_budget_and_returns_all_timeframes() {
             timezone: "UTC".into(),
             tick_size: 0.01,
             last_closed: true,
+            stale: false,
+            as_of: None,
             candles: make(500, 86400),
         },
         CandleFrameInput {
@@ -218,6 +220,8 @@ fn candles_bundle_enforces_40kb_budget_and_returns_all_timeframes() {
             timezone: "UTC".into(),
             tick_size: 0.01,
             last_closed: true,
+            stale: false,
+            as_of: None,
             candles: make(500, 14400),
         },
         CandleFrameInput {
@@ -227,6 +231,8 @@ fn candles_bundle_enforces_40kb_budget_and_returns_all_timeframes() {
             timezone: "UTC".into(),
             tick_size: 0.01,
             last_closed: false,
+            stale: false,
+            as_of: None,
             candles: make(500, 900),
         },
     ];

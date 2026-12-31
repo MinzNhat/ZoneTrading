@@ -826,7 +826,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "get_candles",
-            description: "Read compact OHLCV tables for one or more timeframes in a SINGLE call (e.g. timeframes: [\"1d\",\"4h\",\"1h\",\"15m\"]). Always returns pure JSON (partial failures appear in `errors`). Default: the chart's timeframe, count 200 (max 500/frame, ~40 KB total). Respects replay cursor and excludes incomplete higher-timeframe bars. Results are cached for 60s; do not call repeatedly when nothing changed. Runs without asking.",
+            description: "Read compact OHLCV tables for one or more timeframes in a SINGLE call (e.g. timeframes: [\"1d\",\"4h\",\"1h\",\"15m\"]). Always returns pure JSON (partial failures appear in `errors`). Default: the chart's timeframe, count 200 (max 500/frame, ~40 KB total). Respects replay cursor and excludes incomplete higher-timeframe bars. Each frame says `last_closed` (the newest bar has ended by the market clock) and `stale` (the newest bar is more than one bar older than the clock: the feed may have stopped or the market is closed; old stored bars are reloaded before answering), with `as_of` the UTC clock used. Results are cached for 60s; do not call repeatedly when nothing changed. Runs without asking.",
             schema: object(
                 json!({
                     "chart": chart_field(),
