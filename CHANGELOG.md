@@ -10,6 +10,8 @@ All notable changes are written here. The format follows
 
 ### Fixed
 - Web: the chart page stayed black after the loading screen in 1.0.23. The low-latency canvas request (`desynchronized`) made the browser show nothing of the WebGL canvas, so it is taken out again with its SDK patch `makepad-web-low-latency-canvas.patch`.
+- Fibonacci extension: while its first two points are placed they show their round knobs again (1.0.23 drew only the trend line).
+- `Cargo.lock`: the third-party `zmij` crate stays at the version it was locked to.
 
 ## [1.0.23] - 2027-01-01
 
