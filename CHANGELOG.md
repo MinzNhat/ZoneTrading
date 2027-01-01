@@ -6,6 +6,8 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.25] - 2027-01-01
+
 ### Fixed
 - Lots: each symbol remembers the volume it was last set or traded with, as MT5 mobile does, and a symbol not used yet starts from the latest. Opening the order panel no longer puts the volume back to 0.01, and the order panel and the quick Buy/Sell bar always show the same number: a change in either reaches the other.
 - Drawing tools menu on a phone: it took up to five seconds to open the first time, because every icon was worked out pixel by pixel against every line of it. Each line now only touches the pixels around it; the icons are the same to the pixel and the menu opens in about a tenth of the time.
