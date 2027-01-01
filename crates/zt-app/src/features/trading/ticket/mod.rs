@@ -42,7 +42,7 @@ mod dsl {
         let Heading = ZtLabel{ width: Fill size: 11 weight: Weight.Medium }
         let Small = ZtButton{ height: 24 radius: 4 padding_x: 7 size: 10 icon_size: 12 icon_stroke: 1.7 variant: ButtonVariant.Outline tone: Tone.Muted }
         let Kind = ZtButton{ width: Fill height: 26 radius: 4 size: 11 tone: Tone.Muted }
-        let Tab = ZtButton{ width: Fill height: 26 radius: 4 size: 11 gap: 5 padding_x: 8 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted }
+        let Tab = ZtButton{ width: Fill height: 26 radius: 4 size: 11 gap: 5 padding_x: 8 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true }
         let ClusterCard = ZtPanel{
             visible: false
             width: Fill height: Fit
@@ -116,10 +116,14 @@ mod dsl {
                     padding: Inset{left: 5 right: 5}
                     align: Align{x: 0.0 y: 0.5}
                     edges: Inset{bottom: 1}
-                    tab_order := Tab{ icon: IconName.ArrowUpDown }
-                    tab_watch := Tab{ icon: IconName.ListFilter }
-                    tab_dom := Tab{ icon: IconName.BookOpen }
-                    tab_analysis := Tab{ icon: IconName.ChartCombined }
+                    ZtSlideTabs{
+                        width: Fill
+                        spacing: 5
+                        tab_order := Tab{ icon: IconName.ArrowUpDown }
+                        tab_watch := Tab{ icon: IconName.ListFilter }
+                        tab_dom := Tab{ icon: IconName.BookOpen }
+                        tab_analysis := Tab{ icon: IconName.ChartCombined }
+                    }
                 }
                 side_page := View{
                     visible: false

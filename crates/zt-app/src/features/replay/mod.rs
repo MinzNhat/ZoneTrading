@@ -37,40 +37,55 @@ mod dsl {
             padding: Inset{left: 8 right: 8 bottom: 1}
             align: Align{x: 0.0 y: 0.5}
             surface: Surface.Card
-            edges: Inset{top: 1}
-            clock := ZtLabel{ width: Fit size: 11 weight: Weight.Medium }
-            state := ZtLabel{ width: Fit size: 10 tone: Tone.Muted margin: Inset{left: 6 right: 2} }
-            Split{}
-            step_caption := Caption{}
-            step := Pick{}
-            speed_caption := Caption{}
-            speed := Pick{}
-            Split{}
-            back := Tool{ icon: IconName.ChevronLeft icon_size: 15 }
-            play := Tool{ icon: IconName.Play icon_size: 13 }
-            next := Tool{ icon: IconName.ChevronRight icon_size: 15 }
-            exit := Tool{ icon: IconName.Square icon_size: 12 }
+            // The tab row above already draws the line between them.
+            edges: Inset{}
+            // Two groups: playing, then where to start. One row on a wide window; on a narrow
+            // one each takes a row of its own, its last buttons at the right end.
+            row_play := View{
+                width: Fit height: 24
+                flow: Right spacing: 2
+                align: Align{x: 0.0 y: 0.5}
+                clock := ZtLabel{ width: Fit size: 11 weight: Weight.Medium }
+                state := ZtLabel{ width: Fit size: 10 tone: Tone.Muted margin: Inset{left: 6 right: 2} }
+                clock_split := Split{}
+                step_caption := Caption{}
+                step := Pick{}
+                speed_caption := Caption{}
+                speed := Pick{}
+                play_split := Split{}
+                play_gap := View{ visible: false width: Fill height: 1 }
+                back := Tool{ icon: IconName.ChevronLeft icon_size: 15 }
+                play := Tool{ icon: IconName.Play icon_size: 13 }
+                next := Tool{ icon: IconName.ChevronRight icon_size: 15 }
+                exit := Tool{ icon: IconName.Square icon_size: 12 }
+            }
             gap := View{ width: Fill height: 1 }
             note := ZtLabel{ width: Fit size: 10 tone: Tone.Error margin: Inset{right: 6} }
-            random := ZtButton{ height: 24 radius: 4 padding_x: 7 size: 11 gap: 5 icon: IconName.Shuffle icon_size: 13 icon_stroke: 1.7 tone: Tone.Muted }
-            years := Pick{}
-            Split{}
-            start_caption := Caption{}
-            start := ZtPopover{
-                placement: TopEnd
-                start_button := ZtButton{ height: 24 radius: 4 padding_x: 8 size: 11 weight: Weight.Regular icon: IconName.CalendarDays icon_size: 12 variant: ButtonVariant.Outline }
-                content := ZtPanel{
-                    width: 276
-                    padding: 10
-                    surface: Surface.Card
-                    edges: Inset{top: 1 right: 1 bottom: 1 left: 1}
-                    radius: 8
-                    start_picker := ZtDateTime{}
+            row_start := View{
+                width: Fit height: 24
+                flow: Right spacing: 2
+                align: Align{x: 0.0 y: 0.5}
+                random := ZtButton{ height: 24 radius: 4 padding_x: 7 size: 11 gap: 5 icon: IconName.Shuffle icon_size: 13 icon_stroke: 1.7 tone: Tone.Muted }
+                years := Pick{}
+                Split{}
+                start_caption := Caption{}
+                start := ZtPopover{
+                    placement: TopEnd
+                    start_button := ZtButton{ height: 24 radius: 4 padding_x: 8 size: 11 weight: Weight.Regular icon: IconName.CalendarDays icon_size: 12 variant: ButtonVariant.Outline }
+                    content := ZtPanel{
+                        width: 276
+                        padding: 10
+                        surface: Surface.Card
+                        edges: Inset{top: 1 right: 1 bottom: 1 left: 1}
+                        radius: 8
+                        start_picker := ZtDateTime{}
+                    }
                 }
+                start_split := Split{}
+                start_gap := View{ visible: false width: Fill height: 1 }
+                pick := Tool{ icon: IconName.MousePointer }
+                reset := Tool{ icon: IconName.RotateCcw icon_size: 13 }
             }
-            Split{}
-            pick := Tool{ icon: IconName.MousePointer }
-            reset := Tool{ icon: IconName.RotateCcw icon_size: 13 }
         }
     }
 }
@@ -255,7 +270,12 @@ impl ReplayBar {
         } else {
             ""
         };
-        self.view.zt_label(cx, ids!(note)).set_text(cx, note);
+        let note_label = self.view.zt_label(cx, ids!(note));
+        note_label.set_text(cx, note);
+        // An empty note takes no room: on a narrow bar it would be a blank row.
+        self.view
+            .widget(cx, ids!(note))
+            .set_visible(cx, !note.is_empty());
         let state = match (self.picking, self.replaying, self.playing) {
             (true, _, _) => Message::ReplaySelecting,
             (_, false, _) => Message::Replay,
@@ -389,14 +409,24 @@ impl Widget for ReplayBar {
                 ids!(speed_caption),
                 ids!(start_caption),
                 ids!(gap),
+                ids!(clock_split),
+                ids!(play_split),
+                ids!(start_split),
             ] {
                 self.view.widget(cx, id).set_visible(cx, !narrow);
             }
-            if let Flow::Right { wrap, .. } = &mut self.view.layout.flow {
-                *wrap = narrow;
+            for id in [ids!(play_gap), ids!(start_gap)] {
+                self.view.widget(cx, id).set_visible(cx, narrow);
             }
-            self.view.layout.padding.top = if narrow { 5.0 } else { 0.0 };
-            self.view.layout.padding.bottom = if narrow { 5.0 } else { 1.0 };
+            for id in [ids!(row_play), ids!(row_start)] {
+                if let Some(mut row) = self.view.view(cx, id).borrow_mut() {
+                    row.walk.width = if narrow { Size::fill() } else { Size::fit() };
+                }
+            }
+            self.view.layout.flow = if narrow { Flow::Down } else { Flow::right() };
+            self.view.layout.spacing = if narrow { 6.0 } else { 2.0 };
+            self.view.layout.padding.top = if narrow { 7.0 } else { 0.0 };
+            self.view.layout.padding.bottom = if narrow { 7.0 } else { 1.0 };
         }
         if narrow {
             walk.height = Size::fit();

@@ -266,16 +266,26 @@ script_mod! {
                                             }
                                             cs_note := ZtLabel { width: Fill size: 10 tone: Tone.Muted }
                                         }
+                                        // One row; on a phone two, so no label is cut.
                                         ls_buttons := View {
-                                            width: Fill height: 28
+                                            width: Fill height: Fit
                                             flow: Right spacing: 4
-                                            align: Align{x: 0.0 y: 0.5}
-                                            ls_sl := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_tp := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_be := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_tp1 := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_be_now := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_cancel_order := ZtButton { visible: false width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline tone: Tone.Error touch_margin: Inset{top: 4 bottom: 4} }
+                                            ls_buttons_levels := View {
+                                                width: Fill height: 28
+                                                flow: Right spacing: 4
+                                                align: Align{x: 0.0 y: 0.5}
+                                                ls_sl := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_tp := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_be := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                            }
+                                            ls_buttons_more := View {
+                                                width: Fill height: 28
+                                                flow: Right spacing: 4
+                                                align: Align{x: 0.0 y: 0.5}
+                                                ls_tp1 := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_be_now := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_cancel_order := ZtButton { visible: false width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline tone: Tone.Error touch_margin: Inset{top: 4 bottom: 4} }
+                                            }
                                         }
                                         ls_draft_row := ZtPanel {
                                             draw_bg: mod.widgets.PanelGround{}
@@ -334,19 +344,22 @@ script_mod! {
                                     ZtPanel {
                                         width: Fill height: 34
                                         flow: Right spacing: 4
-                                        padding: Inset{left: 5 right: 5}
+                                        padding: Inset{left: 5 right: 5 bottom: 1}
                                         align: Align{x: 0.0 y: 0.5}
                                         edges: Inset{bottom: 1}
                                         ScrollXView {
                                             width: Fill height: Fill
                                             flow: Right spacing: 2
                                             align: Align{x: 0.0 y: 0.5}
-                                            bottom_positions := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.TrendingUp }
-                                            bottom_orders := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.Clock }
-                                            bottom_history := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.History }
-                                            bottom_journal := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.BookOpen }
-                                            bottom_replay := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.History }
-                                            bottom_stats := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.BarChart }
+                                            ZtSlideTabs{
+                                                spacing: 2
+                                                bottom_positions := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.TrendingUp }
+                                                bottom_orders := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.Clock }
+                                                bottom_history := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.History }
+                                                bottom_journal := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.BookOpen }
+                                                bottom_replay := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.History }
+                                                bottom_stats := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.BarChart }
+                                            }
                                         }
                                         ZtPanel { width: 1 height: 16 margin: Inset{left: 2 right: 2} edges: Inset{left: 1} }
                                         bottom_pnl := ZtLabel{ visible: false width: Fit height: 26 align: Align{x: 0.0 y: 0.5} size: 11 weight: Weight.Medium margin: Inset{right: 4} }
@@ -357,7 +370,7 @@ script_mod! {
                                             height: 26
                                             align: Align{x: 0.0 y: 0.5}
                                             margin: Inset{right: 2}
-                                            trigger_button +: { width: Fit height: 26 radius: 4 padding_x: 8 size: 11 variant: ButtonVariant.Outline tone: Tone.Error }
+                                            trigger_button +: { width: Fit height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 variant: ButtonVariant.Outline tone: Tone.Muted icon: IconName.Sliders icon_size: 13 icon_stroke: 1.7 icon_end: IconName.None }
                                             content +: { width: 230 }
                                         }
                                         bottom_close_all := ZtButton{ visible: false height: 26 radius: 4 padding_x: 8 size: 11 tone: Tone.Error margin: Inset{right: 2} }
@@ -375,7 +388,7 @@ script_mod! {
                                         flow: Right spacing: 20
                                         padding: Inset{left: 10 right: 8}
                                         align: Align{x: 0.0 y: 0.5}
-                                        edges: Inset{top: 1 bottom: 1}
+                                        edges: Inset{bottom: 1}
                                         acc_balance := Metric{}
                                         acc_equity := Metric{}
                                         acc_free := Metric{}

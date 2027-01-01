@@ -316,6 +316,10 @@ pub fn draw(b: &mut Builder<'_, '_>) -> Option<()> {
             };
             b.trace(&[from, to], pen, true);
         }
+        // The points placed so far keep their knobs, as on every other tool.
+        for (key, at) in [(TimeKey::First, from), (TimeKey::Second, to)] {
+            b.knob(Grip::Point(Some(key), Some(key.price())), at);
+        }
         return Some(());
     }
     let levels = fib.levels(b.plane);

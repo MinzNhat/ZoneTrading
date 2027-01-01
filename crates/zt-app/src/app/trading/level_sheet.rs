@@ -60,6 +60,18 @@ impl App {
             return true;
         };
         let sign = if long { 1.0 } else { -1.0 };
+        // A position that has moved since it opened: new levels start from where the price is
+        // when that is past the entry, so a new target is not already reached (and filled at
+        // once) and a new stop is not already crossed. An order starts from its own price.
+        let market = pos.map(|p| p.current).filter(|price| *price > 0.0);
+        let win_base = match market {
+            Some(price) if (price - entry) * sign > 0.0 => price,
+            _ => entry,
+        };
+        let loss_base = match market {
+            Some(price) if (price - entry) * sign < 0.0 => price,
+            _ => entry,
+        };
         let digits = self.quote(cx).1 as i32;
         let round_px = |px: f64| {
             let unit = 10f64.powi(digits);
@@ -88,24 +100,24 @@ impl App {
         }
         if ui.zt_button(cx, ids!(ls_sl)).clicked(actions) {
             let init =
-                cur_sl.unwrap_or_else(|| round_px(entry - sign * near_px(44.0, 0.07, 0.002)));
+                cur_sl.unwrap_or_else(|| round_px(loss_base - sign * near_px(44.0, 0.07, 0.002)));
             sheet.draft = Some((LevelField::StopLoss, init, None));
             changed = true;
         } else if ui.zt_button(cx, ids!(ls_tp)).clicked(actions) {
             let init =
-                cur_tp.unwrap_or_else(|| round_px(entry + sign * near_px(56.0, 0.09, 0.003)));
+                cur_tp.unwrap_or_else(|| round_px(win_base + sign * near_px(56.0, 0.09, 0.003)));
             sheet.draft = Some((LevelField::TakeProfit, init, None));
             changed = true;
         } else if ui.zt_button(cx, ids!(ls_be)).clicked(actions) {
             let init =
-                cur_be.unwrap_or_else(|| round_px(entry + sign * near_px(36.0, 0.05, 0.0012)));
+                cur_be.unwrap_or_else(|| round_px(win_base + sign * near_px(36.0, 0.05, 0.0012)));
             sheet.draft = Some((LevelField::BreakEven, init, None));
             changed = true;
         } else if ui.zt_button(cx, ids!(ls_tp1)).clicked(actions) {
             let near = near_px(44.0, 0.07, 0.002);
             let step = match cur_tp {
-                Some(tp) if (tp - entry) * sign > 0.0 => {
-                    let tp_dist = (tp - entry).abs();
+                Some(tp) if (tp - win_base) * sign > 0.0 => {
+                    let tp_dist = (tp - win_base).abs();
                     if tp_dist <= near * 1.8 {
                         tp_dist * 0.5
                     } else {
@@ -114,7 +126,7 @@ impl App {
                 }
                 _ => near,
             };
-            let init = round_px(entry + sign * step);
+            let init = round_px(win_base + sign * step);
             let allocated: f64 = partial_targets(&snapshot, sheet.ticket, sheet.order)
                 .iter()
                 .map(|t| t.quantity)
@@ -242,10 +254,11 @@ impl App {
                 }
             }
             if ui.zt_button(cx, ids!(ls_cut)).clicked(actions) {
-                let close_qty = if (sheet.close_lots - qty).abs() < 1e-4 {
+                let lots = sheet.close_lots.min(qty);
+                let close_qty = if (lots - qty).abs() < 1e-4 {
                     None
                 } else {
-                    Some(sheet.close_lots)
+                    Some(lots)
                 };
                 self.trading.close(cx, sheet.ticket, close_qty, bearer);
                 if close_qty.is_none() {
@@ -549,6 +562,11 @@ impl App {
             .unwrap_or(1);
         ui.zt_label(cx, ids!(ls_title))
             .set_text(cx, &format!("#{display_id} {title}"));
+        // On a phone the buttons take two rows, so none of their labels is cut.
+        let narrow = self.is_narrow(cx);
+        if let Some(mut row) = ui.view(cx, ids!(ls_buttons)).borrow_mut() {
+            row.layout.flow = if narrow { Flow::Down } else { Flow::right() };
+        }
         ui.zt_button(cx, ids!(ls_sl))
             .set_text(cx, if cur_sl.is_some() { "SL ✓" } else { "+ SL" });
         ui.zt_button(cx, ids!(ls_tp))
@@ -655,13 +673,21 @@ impl App {
                 ),
                 (max_q, format!("{max_q:.2}")),
             ];
-            slider.set_config(cx, notches, 0.01, sheet.close_lots.clamp(0.01, max_q));
+            // A part closed elsewhere (a target, the chart) leaves less to close: the amount
+            // follows the position down instead of offering more than it holds.
+            let lots = sheet.close_lots.clamp(0.01, max_q);
+            if (lots - sheet.close_lots).abs() > 1e-9 {
+                if let Some(open) = self.desk.level_sheet.as_mut() {
+                    open.close_lots = lots;
+                }
+            }
+            slider.set_config(cx, notches, 0.01, lots);
             let c_in = ui.zt_input(cx, ids!(ls_cut_lots.input));
             if !c_in.focused(cx) {
-                c_in.set_text(cx, &format!("{:.2}", sheet.close_lots));
+                c_in.set_text(cx, &format!("{lots:.2}"));
             }
             let cut_btn = ui.zt_button(cx, ids!(ls_cut));
-            let cut_lbl = if (sheet.close_lots - qty).abs() < 1e-4 {
+            let cut_lbl = if (lots - qty).abs() < 1e-4 {
                 if vi {
                     "Đóng hết"
                 } else {

@@ -391,7 +391,12 @@ impl App {
             btn.set_text(cx, &label);
             btn.set_tooltip(cx, full);
             btn.update(cx, |b| {
-                b.padding_x = if narrow { 5.0 } else { 8.0 };
+                // On a phone a tab with only its icon is as wide as it is tall (26): square.
+                b.padding_x = match (narrow, label.is_empty()) {
+                    (true, true) => 6.0,
+                    (true, false) => 7.0,
+                    _ => 8.0,
+                };
                 b.gap = if narrow { 3.0 } else { 5.0 };
                 if tab == BottomTab::Positions {
                     b.tone = match (with_pnl, total < 0.0) {

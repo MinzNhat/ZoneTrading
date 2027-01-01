@@ -36,6 +36,8 @@ mod presets;
 #[allow(missing_docs)]
 mod sheet;
 #[allow(missing_docs)]
+mod slide_tabs;
+#[allow(missing_docs)]
 mod strip;
 #[allow(missing_docs)]
 mod surface;
@@ -65,6 +67,7 @@ pub use notices::{Notice, NoticeTone, ZtNoticesWidgetExt, ZtNoticesWidgetRefExt}
 pub use paint::{centered, rect, DrawBox, Painter, Weight};
 pub use presets::{ZtAccentPresetsWidgetExt, ZtAccentPresetsWidgetRefExt};
 pub use sheet::{Block, Cell, Press, SheetAction, ZtSheetWidgetExt, ZtSheetWidgetRefExt};
+pub use slide_tabs::{ZtSlideTabsWidgetExt, ZtSlideTabsWidgetRefExt};
 pub use strip::{ZtChoice, ZtStripWidgetExt, ZtStripWidgetRefExt};
 pub use surface::{Surface, Tone, ZtIconWidgetExt, ZtLabelWidgetExt, ZtLabelWidgetRefExt, ZtPanel};
 pub use switch::{ZtSwitchWidgetExt, ZtSwitchWidgetRefExt};
@@ -92,6 +95,7 @@ pub fn script_mod(vm: &mut ScriptVm<'_>) {
     dialog::script_mod(vm);
     sheet::script_mod(vm);
     strip::script_mod(vm);
+    slide_tabs::script_mod(vm);
     loader::script_mod(vm);
     zoni::script_mod(vm);
     guide::script_mod(vm);
