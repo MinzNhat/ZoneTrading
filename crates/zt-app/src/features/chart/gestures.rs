@@ -714,6 +714,7 @@ impl CandleChart {
                     left * share
                 };
                 self.zoom_at(x, step.exp());
+                self.scale_easing = true;
                 let left = left - step;
                 self.wheel_zoom = (left != 0.0).then(|| (left, x, now, cx.new_next_frame()));
                 self.redraw(cx);

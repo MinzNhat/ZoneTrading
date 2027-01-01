@@ -411,6 +411,15 @@ pub struct CandleChart {
     /// Wheel zoom still to apply (as a log of the factor), where, and the frame it waits on.
     #[rust]
     wheel_zoom: Option<(f64, f64, f64, NextFrame)>,
+    /// The fitted price range as drawn while a wheel zoom eases it: top, bottom, when it last
+    /// moved. Outside a wheel zoom the fitted range is drawn as it is.
+    #[rust]
+    eased_scale: Option<(f64, f64, f64)>,
+    /// A wheel zoom started the eased range and it has not caught up yet.
+    #[rust]
+    scale_easing: bool,
+    #[rust]
+    scale_frame: NextFrame,
     /// A trade line held near the top or bottom edge: where the pointer is, the time of the last
     /// step and the frame it waits on. The chart keeps moving that way under it.
     #[rust]
@@ -980,6 +989,9 @@ impl Widget for CandleChart {
             self.tick_draw = Timer::empty();
             self.redraw(cx);
         }
+        if self.scale_frame.is_event(event).is_some() {
+            self.redraw(cx);
+        }
         if self.history_retry.is_event(event).is_some() {
             self.request_history(cx);
         }
@@ -1006,6 +1018,7 @@ impl Widget for CandleChart {
         let started = Cx::monotonic_now();
         self.drawn_at = started;
         self.flush_draw_motion(cx);
+        self.settle_scale(cx);
         if self.clock.is_empty() {
             self.clock = cx.start_interval(1.0);
         }

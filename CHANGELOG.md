@@ -15,7 +15,7 @@ All notable changes are written here. The format follows
 
 ### Changed
 - Live ticks redraw the chart at most 20 times a second.
-- A touch flick keeps the chart gliding and slows down smoothly; the mouse wheel zooms smoothly over a few frames.
+- A touch flick keeps the chart gliding and slows down smoothly; the mouse wheel zooms smoothly, and the price scale glides to its new range during the zoom instead of jumping.
 - The corner arrow on the drawing toolbar's dropdown buttons is less rounded.
 
 ## [1.0.19] - 2027-01-01

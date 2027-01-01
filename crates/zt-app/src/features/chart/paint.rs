@@ -1,4 +1,7 @@
 use super::{theme_colour, CandleChart, AXIS_TEXT, ZONE_WIDTH};
+
+/// How fast the eased price range catches up during a wheel zoom, in seconds.
+const SCALE_EASE: f64 = 0.06;
 use crate::i18n::Message;
 use makepad_widgets::*;
 use std::ops::Range;
@@ -171,11 +174,55 @@ impl CandleChart {
                 }
             }
         }
+        if let Some((top, bottom, _)) = self.eased_scale.filter(|_| self.scale_easing) {
+            return Some(PriceScale {
+                top,
+                bottom,
+                height,
+            });
+        }
+        self.fitted_scale()
+    }
+
+    /// The range that fits the visible candles and the lines over them.
+    fn fitted_scale(&self) -> Option<PriceScale> {
         let visible = self.view.visible(self.candles.len());
         // The highest candle stays clear of the corners.
         let covered = self.corners[0].max(self.corners[1]) + 8.0;
         let lines = self.studies.over(visible.clone());
-        PriceScale::fit_with(self.shown().get(visible)?, lines, height, covered)
+        PriceScale::fit_with(self.shown().get(visible)?, lines, self.plot.size.y, covered)
+    }
+
+    /// Once a frame, before painting: during a wheel zoom the fitted range glides to where the
+    /// candles now fit instead of jumping each time a bar comes into or leaves the view.
+    pub(super) fn settle_scale(&mut self, cx: &mut Cx2d) {
+        let auto = self.prices.is_none() && self.kind != ChartKind::Heatmap;
+        let target = self.fitted_scale().filter(|_| auto);
+        let (Some(target), true) = (target, self.scale_easing) else {
+            self.scale_easing = false;
+            self.eased_scale = target.map(|fit| (fit.top, fit.bottom, Cx::time_now()));
+            return;
+        };
+        let now = Cx::time_now();
+        let (top, bottom) = match self.eased_scale {
+            Some((top, bottom, last)) => {
+                let share = 1.0 - (-(now - last).clamp(0.0, 0.1) / SCALE_EASE).exp();
+                (
+                    top + (target.top - top) * share,
+                    bottom + (target.bottom - bottom) * share,
+                )
+            }
+            None => (target.top, target.bottom),
+        };
+        let span = (target.top - target.bottom).abs().max(1e-12);
+        let off = ((top - target.top).abs() + (bottom - target.bottom).abs()) / span;
+        if off < 1e-3 && self.wheel_zoom.is_none() {
+            self.scale_easing = false;
+            self.eased_scale = Some((target.top, target.bottom, now));
+        } else {
+            self.eased_scale = Some((top, bottom, now));
+            self.scale_frame = cx.new_next_frame();
+        }
     }
 
     /// The price at a height of the plot, as the axis writes it.
