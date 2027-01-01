@@ -296,8 +296,12 @@ impl<'a> Fib<'a> {
 /// The levels between the points the drawing spans, with bands, lines and what they say.
 pub fn draw(b: &mut Builder<'_, '_>) -> Option<()> {
     let (from, to) = (b.anchor(TimeKey::First)?, b.anchor(TimeKey::Second)?);
+    // While the second point is being placed the preview fills the third with the pointer,
+    // on top of the second: that is no third point yet.
     let third = match b.drawing.kind() {
-        Kind::Extension => b.anchor(TimeKey::Third),
+        Kind::Extension => b
+            .anchor(TimeKey::Third)
+            .filter(|third| (third.x - to.x).abs() > 0.5 || (third.y - to.y).abs() > 0.5),
         _ => None,
     };
     let fib = Fib::of(b.drawing);

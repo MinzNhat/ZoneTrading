@@ -722,11 +722,24 @@ fn pointer_css(colour: Rgba, size: f64) -> String {
         byte(colour[2])
     );
     let opacity = colour[3].clamp(0.0, 1.0);
-    format!(
-        "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{size}' \
-         height='{size}'%3E%3Cpath d='M{half} 0v{size}M0 {half}h{size}' stroke='{hex}' \
-         stroke-opacity='{opacity}'/%3E%3C/svg%3E\") {hot} {hot}, crosshair"
-    )
+    // The same plus at one and at two device pixels per point: a screen with more pixels
+    // takes the larger picture, so the lines stay sharp instead of being stretched.
+    let picture = |scale: i64| {
+        let side = size * scale;
+        format!(
+            "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{side}' \
+             height='{side}' viewBox='0 0 {size} {size}'%3E%3Cpath d='M{half} 0v{size}M0 \
+             {half}h{size}' stroke='{hex}' stroke-opacity='{opacity}'/%3E%3C/svg%3E\")"
+        )
+    };
+    let (one, two) = (picture(1), picture(2));
+    // The browser takes the first line it understands.
+    [
+        format!("image-set({one} 1x, {two} 2x) {hot} {hot}, crosshair"),
+        format!("-webkit-image-set({one} 1x, {two} 2x) {hot} {hot}, crosshair"),
+        format!("{one} {hot} {hot}, crosshair"),
+    ]
+    .join("\n")
 }
 
 #[cfg(test)]
@@ -744,8 +757,12 @@ mod tests {
     fn pointer_css_draws_the_settings_plus_centred_on_whole_pixels() {
         let css = super::pointer_css([1.0, 0.0, 0.5, 1.0], 12.0);
         assert!(css.contains("width='13'"));
+        assert!(css.contains("width='26'"));
+        assert!(css.contains("viewBox='0 0 13 13'"));
         assert!(css.contains("%23ff0080"));
         assert!(css.contains("M6.5 0v13M0 6.5h13"));
+        assert!(css.starts_with("image-set("));
         assert!(css.ends_with(") 6 6, crosshair"));
+        assert_eq!(css.lines().count(), 3);
     }
 }

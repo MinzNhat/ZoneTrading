@@ -35,16 +35,25 @@
                  MouseCursor::Default => 1,
 --- a/platform/src/os/web/web.js
 +++ b/platform/src/os/web/web.js
-@@ -1857,7 +1857,7 @@
+@@ -1857,7 +1857,16 @@
  
      FromWasmSetMouseCursor(args) {
          //console.log(args);
 -        document.body.style.cursor = web_cursor_map[args.web_cursor] || 'default'
-+        document.body.style.cursor = (args.web_cursor === 2 && args.css) ? args.css : (web_cursor_map[args.web_cursor] || 'default')
++        const style = document.body.style;
++        if (args.web_cursor === 2 && args.css) {
++            // The first picture the browser takes: a sharp image set, then a plain one.
++            for (const css of args.css.split('\n')) {
++                style.cursor = '';
++                style.cursor = css;
++                if (style.cursor) return;
++            }
++        }
++        style.cursor = web_cursor_map[args.web_cursor] || 'default'
      }
  
      FromWasmGpuInventory(args) {
-@@ -4714,7 +4714,9 @@
+@@ -4714,7 +4723,9 @@
  let web_cursor_map = [
      "none", //Hidden=>0
      "default", //Default=>1,

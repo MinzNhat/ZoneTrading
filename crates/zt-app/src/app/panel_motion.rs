@@ -78,6 +78,21 @@ impl App {
                         .widget(cx, ids!(trade_ticket))
                         .set_visible(cx, false);
                 }
+                // Docked beside the charts, the room it takes grows with it, so the charts
+                // give way as smoothly as they do for the bottom panel.
+                let docked = visible && !self.is_narrow(cx);
+                for id in [
+                    ids!(trade_spacer),
+                    ids!(quick_top_spacer),
+                    ids!(quick_bottom_spacer),
+                ] {
+                    let spacer = self.ui.view(cx, id);
+                    spacer.set_visible(cx, docked);
+                    if let Some(mut spacer) = spacer.borrow_mut() {
+                        spacer.walk.width = Size::Fixed((272.0 * eased).max(1.0));
+                    }
+                    spacer.redraw(cx);
+                }
             }
             _ => {
                 let body = self.ui.widget(cx, ids!(bottom_body));

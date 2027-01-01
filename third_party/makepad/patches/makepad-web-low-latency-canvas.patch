@@ -1,0 +1,12 @@
+--- a/platform/src/os/web/web_gl.js
++++ b/platform/src/os/web/web_gl.js
+@@ -4534,6 +4534,9 @@
+       premultipliedAlpha: has_attribute("premultipliedAlpha"),
+       preserveDrawingBuffer: has_attribute("preserveDrawingBuffer"),
+       powerPreference: "default",
++      // Frames go to the screen without waiting for the page's compositor where the browser
++      // can, so what is drawn under the mouse trails it by a frame less.
++      desynchronized: true,
+       //xrCompatible: true
+     };
+ 
