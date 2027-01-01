@@ -13,6 +13,11 @@ All notable changes are written here. The format follows
 - Fibonacci extension: while its first two points are placed they show their round knobs again (1.0.23 drew only the trend line).
 - `Cargo.lock`: the third-party `zmij` crate stays at the version it was locked to.
 
+### Changed
+- News: the stories read like a newspaper's front page. The page's name and today's date head it over a fine rule; the lead story sits beside a large picture, three stories follow in a row of picture cards, and the latest come under it with their pictures at the left. The big places go to recent stories that have a picture; a story without one takes the whole line instead of showing a stand-in. On a phone the lead's picture sits above it and the others keep a small picture at the right.
+- News: the page keeps as much room at its sides and bottom, and between its two cards, as under the bar above it; on a phone the search row sits closer under the menus.
+- Buttons: a button that becomes chosen, or stops being chosen, eases into its new look instead of jumping: the page buttons of the navbar and the tabs of the bottom and right panels among them.
+
 ## [1.0.23] - 2027-01-01
 
 ### Fixed

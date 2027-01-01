@@ -22,10 +22,28 @@ const REFRESH_SECS: f64 = 45.0;
 const FILTER_ROOM: f64 = 73.0;
 const SPLIT_WIDTH: f64 = 900.0;
 const NARROW_WIDTH: f64 = 680.0;
-/// A page this wide gets a lead story and a time column.
+/// A page this wide is laid out like a newspaper's front page: the lead story beside its
+/// picture, three stories in a row under it, then the latest with their pictures at the left.
 const WIDE_PAGE: f64 = 640.0;
-const LEAD_HEIGHT: f64 = 176.0;
-const TIME_COLUMN: f64 = 58.0;
+/// Inset of the page's content from the card it sits on.
+const EDGE: f64 = 14.0;
+
+/// One part of the news page, top to bottom.
+enum Slot {
+    /// The page's title and today's date over a fine rule, as on a newspaper.
+    Masthead,
+    Lead(usize),
+    Trio([usize; 3]),
+    /// The heading over the list of the latest stories.
+    Band,
+    Row(usize),
+}
+
+struct Block {
+    top: f64,
+    height: f64,
+    slot: Slot,
+}
 
 pub fn script_mod(vm: &mut ScriptVm) {
     self::page_script_mod(vm);
@@ -116,12 +134,14 @@ mod dsl {
                         tone: Tone.Muted
                     }
                 }
+                // Close under the row above: the two rows keep the bar's own gap between them.
                 row_narrow := View{
                     visible: false
-                    width: Fill height: 34
+                    width: Fill height: 29
                     flow: Right spacing: 6
-                    padding: Inset{left: 7 right: 7 bottom: 6}
-                    align: Align{x: 0.0 y: 0.5}
+                    margin: Inset{top: -4}
+                    padding: Inset{left: 7 right: 7 bottom: 7}
+                    align: Align{x: 0.0 y: 0.0}
                     search_narrow := ZtField{
                         width: Fill height: 26 radius: 5
                         surface: Surface.Field
@@ -219,12 +239,6 @@ pub struct NewsBoard {
     wire_scroll: f64,
     #[rust]
     wire_max_scroll: f64,
-    /// Top of each news card in the list, plus the end; rebuilt when the list changes.
-    #[rust]
-    wire_offsets: Vec<f64>,
-    /// Whether the offsets were measured for a wide page.
-    #[rust]
-    wire_wide: bool,
     #[rust]
     cal_scroll: f64,
     #[rust]
@@ -283,34 +297,33 @@ pub enum NewsBoardAction {
 
 impl NewsBoard {
     fn split_layout(&self, bounds: Rect) -> (Option<Rect>, Option<Rect>) {
-        // As much room around and between the cards as the market map keeps.
-        let pad = if bounds.size.x < NARROW_WIDTH {
+        // Under the bar the room already looks a little larger than `top`, as the bar keeps
+        // some under its edge: the sides, the bottom and the gap between the cards take that
+        // larger room, so the page sits evenly in its frame.
+        let top = if bounds.size.x < NARROW_WIDTH {
             4.0
         } else {
             6.0
         };
+        let edge = top + 3.0;
+        let height = (bounds.size.y - top - edge).max(0.0);
         if bounds.size.x >= SPLIT_WIDTH {
             let cal_w = (bounds.size.x * 0.30).clamp(290.0, 380.0);
-            let wire_w = (bounds.size.x - cal_w - pad * 3.0).max(200.0);
-            let wire = rect(
-                bounds.pos.x + pad,
-                bounds.pos.y + pad,
-                wire_w,
-                (bounds.size.y - pad * 2.0).max(0.0),
-            );
+            let wire_w = (bounds.size.x - cal_w - edge * 3.0).max(200.0);
+            let wire = rect(bounds.pos.x + edge, bounds.pos.y + top, wire_w, height);
             let cal = rect(
-                wire.pos.x + wire.size.x + pad,
-                bounds.pos.y + pad,
+                wire.pos.x + wire.size.x + edge,
+                bounds.pos.y + top,
                 cal_w,
-                (bounds.size.y - pad * 2.0).max(0.0),
+                height,
             );
             (Some(wire), Some(cal))
         } else {
             let full = rect(
-                bounds.pos.x + pad,
-                bounds.pos.y + pad,
-                (bounds.size.x - pad * 2.0).max(0.0),
-                (bounds.size.y - pad * 2.0).max(0.0),
+                bounds.pos.x + edge,
+                bounds.pos.y + top,
+                (bounds.size.x - edge * 2.0).max(0.0),
+                height,
             );
             if self.mobile_calendar {
                 (None, Some(full))
@@ -344,13 +357,218 @@ impl NewsBoard {
     }
 
     /// The height of one story: the first one leads the page when there is room.
-    fn row_height(item: &NewsItem, index: usize, wide: bool) -> f64 {
-        if index == 0 && wide {
-            LEAD_HEIGHT
-        } else if item.summary.is_empty() {
-            74.0
+    /// Where each part of the news page goes for a page this wide.
+    fn wire_layout(items: &[NewsItem], width: f64) -> Vec<Block> {
+        let wide = width >= WIDE_PAGE;
+        let inner = (width - EDGE * 2.0).max(120.0);
+        let mut blocks: Vec<Block> = Vec::new();
+        let mut put = |height: f64, slot: Slot| {
+            let top = blocks.last().map_or(0.0, |one| one.top + one.height);
+            blocks.push(Block { top, height, slot });
+        };
+        put(44.0, Slot::Masthead);
+        if items.is_empty() {
+            return blocks;
+        }
+        // The front page's big places go to recent stories that have a picture, as an editor
+        // would choose; the list below keeps every other story in its order.
+        let mut used = vec![false; items.len()];
+        let pick = |used: &mut Vec<bool>| -> usize {
+            let recent = items.len().min(24);
+            let chosen = (0..recent)
+                .find(|&i| !used[i] && !items[i].image.is_empty())
+                .or_else(|| (0..items.len()).find(|&i| !used[i]))
+                .unwrap_or(0);
+            used[chosen] = true;
+            chosen
+        };
+        let lead = pick(&mut used);
+        if wide {
+            let (_, pic_h) = Self::lead_picture(inner);
+            put(pic_h + 30.0, Slot::Lead(lead));
         } else {
-            94.0
+            let pic_h = (inner * 0.5625).clamp(120.0, 260.0);
+            let summary = if items[lead].summary.is_empty() {
+                0.0
+            } else {
+                34.0
+            };
+            put(
+                14.0 + pic_h + 12.0 + 72.0 + 26.0 + summary + 14.0,
+                Slot::Lead(lead),
+            );
+        }
+        if wide && items.len() >= 4 {
+            let card_w = Self::trio_card_width(inner);
+            let trio = [(); 3].map(|_| pick(&mut used));
+            put(
+                8.0 + card_w * 0.5625 + 10.0 + 60.0 + 24.0 + 18.0,
+                Slot::Trio(trio),
+            );
+        }
+        if used.iter().any(|one| !one) {
+            put(40.0, Slot::Band);
+        }
+        for (index, item) in items.iter().enumerate().filter(|(i, _)| !used[*i]) {
+            let height = match (wide, item.summary.is_empty()) {
+                (true, false) => 112.0,
+                (true, true) => 92.0,
+                (false, false) => 100.0,
+                (false, true) => 84.0,
+            };
+            put(height, Slot::Row(index));
+        }
+        blocks
+    }
+
+    /// Width and height of the lead story's picture on a wide page.
+    fn lead_picture(inner: f64) -> (f64, f64) {
+        let width = inner * 0.58;
+        (width, (width * 0.5625).clamp(150.0, 340.0))
+    }
+
+    fn trio_card_width(inner: f64) -> f64 {
+        ((inner - 32.0) / 3.0).max(60.0)
+    }
+
+    /// The story's picture, or the source's initials on a tint when its feed sent none (never
+    /// another site's logo).
+    fn paint_picture(&mut self, cx: &mut Cx2d, item: &NewsItem, pic: Rect, accent: Rgba) {
+        let shown = !item.image.is_empty() && {
+            let key = format!("{}{}", crate::adapters::logos::PICTURE_PREFIX, item.image);
+            self.paint.logo(cx, &key, pic, 6.0)
+        };
+        if !shown {
+            self.paint.face(cx, pic, alpha(accent, 0.12), 6.0);
+            let initials: String = item
+                .source_label
+                .split_whitespace()
+                .filter_map(|word| word.chars().next())
+                .take(2)
+                .collect::<String>()
+                .to_uppercase();
+            let size = (pic.size.y * 0.28).clamp(13.0, 34.0);
+            self.paint
+                .text(cx, &initials, pic, 0.5, (size, Weight::Semibold, accent));
+        }
+    }
+
+    /// Up to `lines` lines of `text` from `y`; answers where the next line would start.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_lines(
+        &mut self,
+        cx: &mut Cx2d,
+        text: &str,
+        at: DVec2,
+        width: f64,
+        (size, line_h, lines): (f64, f64, usize),
+        weight: Weight,
+        ink: Rgba,
+    ) -> f64 {
+        let per_line = ((width / (size * 0.56)) as usize).max(8);
+        let mut y = at.y;
+        for line in wrap_lines(text, per_line, lines) {
+            self.paint.text(
+                cx,
+                &line,
+                rect(at.x, y, width, line_h),
+                0.0,
+                (size, weight, ink),
+            );
+            y += line_h;
+        }
+        y
+    }
+
+    /// The story's line of small print: BREAKING or its category in its colour, then the
+    /// source, its tickers and its age.
+    fn paint_meta(&mut self, cx: &mut Cx2d, item: &NewsItem, at: DVec2, width: f64, age: &str) {
+        let Some(palette) = self.palette else {
+            return;
+        };
+        let vi = self.locale == Locale::Vi;
+        let accent = Self::category_color(&palette, item);
+        let kicker = if item.breaking {
+            if vi {
+                "TIN NÓNG"
+            } else {
+                "BREAKING"
+            }
+        } else {
+            item.category.tag()
+        };
+        let kicker_w = (kicker.chars().count() as f64 * 7.0 + 4.0).min(width);
+        self.paint.text(
+            cx,
+            kicker,
+            rect(at.x, at.y, kicker_w, 16.0),
+            0.0,
+            (9.5, Weight::Semibold, accent),
+        );
+        let mut rest = vec![item.source_label.clone()];
+        rest.extend(item.tickers.iter().take(3).cloned());
+        rest.push(age.to_string());
+        let rest = rest
+            .into_iter()
+            .filter(|one| !one.is_empty())
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        let rest_w = width - kicker_w - 8.0;
+        if rest_w > 30.0 {
+            self.paint.text(
+                cx,
+                &format!("·  {rest}"),
+                rect(at.x + kicker_w + 6.0, at.y, rest_w, 16.0),
+                0.0,
+                (10.0, Weight::Regular, palette.muted),
+            );
+        }
+    }
+
+    /// Today as a newspaper prints it above its stories.
+    fn masthead_date(now_secs: i64, vi: bool) -> String {
+        let days = now_secs.div_euclid(86_400);
+        // 1970-01-01 was a Thursday.
+        let weekday = (days + 4).rem_euclid(7) as usize;
+        // Days since 1970 to a civil date (Howard Hinnant's algorithm).
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        if vi {
+            const DAYS: [&str; 7] = [
+                "Chủ Nhật",
+                "Thứ Hai",
+                "Thứ Ba",
+                "Thứ Tư",
+                "Thứ Năm",
+                "Thứ Sáu",
+                "Thứ Bảy",
+            ];
+            format!("{}, {day:02}/{month:02}/{year}", DAYS[weekday])
+        } else {
+            const DAYS: [&str; 7] = [
+                "Sunday",
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+            ];
+            const MONTHS: [&str; 12] = [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ];
+            format!(
+                "{}, {} {day}, {year}",
+                DAYS[weekday],
+                MONTHS[(month - 1) as usize]
+            )
         }
     }
 
@@ -394,192 +612,241 @@ impl NewsBoard {
         cx.push_clip_rect(page);
 
         let hover_pos = self.hover_pos;
+        let hovered = |one: Rect| hover_pos.is_some_and(|p| one.contains(p));
         let items = std::mem::take(&mut self.items);
         let now_secs = self.now_secs;
         let wide = page.size.x >= WIDE_PAGE;
-        // Where each story starts: only the stories in view are painted (virtual scroll).
-        if self.wire_offsets.len() != items.len() + 1 || self.wire_wide != wide {
-            self.wire_wide = wide;
-            self.wire_offsets.clear();
-            let mut at = 0.0;
-            self.wire_offsets.push(at);
-            for (index, item) in items.iter().enumerate() {
-                at += Self::row_height(item, index, wide);
-                self.wire_offsets.push(at);
-            }
-        }
-        let total_h = self.wire_offsets.last().copied().unwrap_or(0.0);
+        let x0 = page.pos.x + EDGE;
+        let inner = (page.size.x - EDGE * 2.0).max(120.0);
+        // Only the parts in view are painted (virtual scroll).
+        let blocks = Self::wire_layout(&items, page.size.x);
+        let total_h = blocks.last().map_or(0.0, |one| one.top + one.height) + 6.0;
         let top = self.wire_scroll - 20.0;
-        let first = self
-            .wire_offsets
-            .partition_point(|o| *o <= top)
-            .saturating_sub(1);
+        let first = blocks
+            .partition_point(|one| one.top + one.height <= top)
+            .min(blocks.len());
+        let mut links: Vec<(Rect, &NewsItem)> = Vec::new();
 
-        for (index, item) in items.iter().enumerate().skip(first) {
-            let row_h = Self::row_height(item, index, wide);
-            let y = page.pos.y - self.wire_scroll + self.wire_offsets[index];
+        for block in &blocks[first..] {
+            let y = page.pos.y - self.wire_scroll + block.top;
             if y > page.pos.y + page.size.y + 20.0 {
                 break;
             }
-            let row = rect(page.pos.x, y, page.size.x, row_h);
-            let accent = Self::category_color(&palette, item);
-            if hover_pos.is_some_and(|p| row.contains(p)) {
-                self.paint.face(cx, row, hover_bg, 0.0);
-            }
-            if index + 1 < items.len() {
-                let rule = rect(
-                    row.pos.x + 14.0,
-                    row.pos.y + row_h - 1.0,
-                    row.size.x - 28.0,
-                    1.0,
-                );
-                self.paint.face(cx, rule, border, 0.0);
-            }
-            let age = relative_time(item.published_secs, now_secs, vi);
-            let picture = (!item.image.is_empty())
-                .then(|| format!("{}{}", crate::adapters::logos::PICTURE_PREFIX, item.image));
-            let lead = index == 0 && wide;
-
-            // The picture: large on the lead story, small on the right of the others. The
-            // lead shows the source's initials when its feed sent none (never another logo).
-            let (pic_w, pic_h) = if lead {
-                ((page.size.x * 0.36).clamp(220.0, 360.0), row_h - 28.0)
-            } else if wide {
-                (112.0, row_h - 24.0)
-            } else {
-                (72.0, 52.0)
-            };
-            let mut right = row.pos.x + row.size.x - 14.0;
-            if picture.is_some() || lead {
-                let pic = rect(
-                    right - pic_w,
-                    row.pos.y + 12.0 + if lead { 2.0 } else { 0.0 },
-                    pic_w,
-                    pic_h,
-                );
-                let shown = picture
-                    .as_ref()
-                    .is_some_and(|key| self.paint.logo(cx, key, pic, 6.0));
-                if !shown {
-                    self.paint.face(cx, pic, alpha(accent, 0.12), 6.0);
-                    let initials: String = item
-                        .source_label
-                        .split_whitespace()
-                        .filter_map(|word| word.chars().next())
-                        .take(2)
-                        .collect::<String>()
-                        .to_uppercase();
-                    let size = if lead { 28.0 } else { 15.0 };
-                    self.paint
-                        .text(cx, &initials, pic, 0.5, (size, Weight::Semibold, accent));
-                }
-                right -= pic_w + 16.0;
-            }
-
-            // A time column on the left of a wide page; the lead says its age in the kicker.
-            let mut lx = row.pos.x + 16.0;
-            if wide && !lead {
-                self.paint.text(
-                    cx,
-                    &age,
-                    rect(lx, row.pos.y + 12.0, TIME_COLUMN - 10.0, 16.0),
-                    0.0,
-                    (10.0, Weight::Medium, muted),
-                );
-                lx += TIME_COLUMN;
-            }
-            if item.breaking {
-                self.paint.face(
-                    cx,
-                    rect(row.pos.x + 1.0, row.pos.y + 12.0, 2.0, row_h - 24.0),
-                    accent,
-                    1.0,
-                );
-            }
-            let text_w = (right - lx).max(80.0);
-
-            // Kicker: BREAKING · CATEGORY · Source · tickers (· age when there is no column).
-            let mut kicker = Vec::new();
-            if item.breaking {
-                kicker.push(if vi {
-                    "TIN NÓNG".to_string()
-                } else {
-                    "BREAKING".to_string()
-                });
-            }
-            kicker.push(item.category.tag().to_string());
-            let lead_words = kicker.join("  ·  ");
-            let lead_w = (lead_words.chars().count() as f64 * 7.4 + 4.0).min(text_w);
-            let ky = row.pos.y + 12.0;
-            self.paint.text(
-                cx,
-                &lead_words,
-                rect(lx, ky, lead_w, 16.0),
-                0.0,
-                (9.5, Weight::Semibold, accent),
-            );
-            let mut rest = vec![item.source_label.clone()];
-            rest.extend(item.tickers.iter().take(3).cloned());
-            if !wide || lead {
-                rest.push(age.clone());
-            }
-            let rest = rest
-                .into_iter()
-                .filter(|one| !one.is_empty())
-                .collect::<Vec<_>>()
-                .join("  ·  ");
-            let rest_w = (text_w - lead_w - 10.0).max(0.0);
-            if rest_w > 30.0 {
-                let chars = ((rest_w / 5.9) as usize).max(4);
-                self.paint.text(
-                    cx,
-                    &format!("·  {}", clip_line(&rest, chars)),
-                    rect(lx + lead_w + 8.0, ky, rest_w, 16.0),
-                    0.0,
-                    (10.0, Weight::Regular, muted),
-                );
-            }
-
-            // Headline over two lines (three on the lead), then the summary.
-            let (size, line_h, lines) = if lead {
-                (17.0, 23.0, 3)
-            } else {
-                (13.0, 18.0, 2)
-            };
-            let per_line = ((text_w / (size * 0.56)) as usize).max(16);
-            let headline = wrap_lines(&item.title, per_line, lines);
-            let mut hy = row.pos.y + if lead { 36.0 } else { 32.0 };
-            for line in &headline {
-                self.paint.text(
-                    cx,
-                    line,
-                    rect(lx, hy, text_w, line_h),
-                    0.0,
-                    (size, Weight::Semibold, fg),
-                );
-                hy += line_h;
-            }
-            if !item.summary.is_empty() {
-                let room_lines = if lead { 3 } else { 1 };
-                let chars = ((text_w / 5.9) as usize).max(24);
-                for line in wrap_lines(&item.summary, chars, room_lines) {
-                    if hy + 16.0 > row.pos.y + row_h - 6.0 {
-                        break;
-                    }
+            let band = rect(page.pos.x, y, page.size.x, block.height);
+            match block.slot {
+                Slot::Masthead => {
+                    let title = if vi {
+                        "Bản tin thị trường"
+                    } else {
+                        "Market news"
+                    };
                     self.paint.text(
                         cx,
-                        &line,
-                        rect(lx, hy + 2.0, text_w, 16.0),
+                        title,
+                        rect(x0, y + 12.0, inner * 0.6, 20.0),
                         0.0,
-                        (11.0, Weight::Regular, muted),
+                        (if wide { 14.0 } else { 13.0 }, Weight::Semibold, fg),
                     );
-                    hy += 16.0;
+                    self.paint.text(
+                        cx,
+                        &Self::masthead_date(now_secs, vi),
+                        rect(x0 + inner * 0.4, y + 13.0, inner * 0.6, 18.0),
+                        1.0,
+                        (10.5, Weight::Medium, muted),
+                    );
+                    // A fine rule under the page's name.
+                    self.paint
+                        .face(cx, rect(x0, y + 38.0, inner, 1.0), alpha(fg, 0.3), 0.0);
+                }
+                Slot::Lead(index) => {
+                    let item = &items[index];
+                    let accent = Self::category_color(&palette, item);
+                    let age = relative_time(item.published_secs, now_secs, vi);
+                    if hovered(band) {
+                        self.paint.face(cx, band, hover_bg, 0.0);
+                    }
+                    if wide {
+                        let (pic_w, pic_h) = Self::lead_picture(inner);
+                        let pic = rect(x0 + inner - pic_w, y + 14.0, pic_w, pic_h);
+                        self.paint_picture(cx, item, pic, accent);
+                        let text_w = inner - pic_w - 22.0;
+                        let hy = self.paint_lines(
+                            cx,
+                            &item.title,
+                            dvec2(x0, y + 14.0),
+                            text_w,
+                            (21.0, 27.0, 4),
+                            Weight::Semibold,
+                            fg,
+                        );
+                        self.paint_meta(cx, item, dvec2(x0, hy + 6.0), text_w, &age);
+                        let room = ((y + 14.0 + pic_h - (hy + 30.0)) / 18.0).floor().max(0.0);
+                        if !item.summary.is_empty() && room >= 1.0 {
+                            self.paint_lines(
+                                cx,
+                                &item.summary,
+                                dvec2(x0, hy + 30.0),
+                                text_w,
+                                (11.5, 18.0, room as usize),
+                                Weight::Regular,
+                                muted,
+                            );
+                        }
+                    } else {
+                        let pic_h = (inner * 0.5625).clamp(120.0, 260.0);
+                        let pic = rect(x0, y + 14.0, inner, pic_h);
+                        self.paint_picture(cx, item, pic, accent);
+                        let hy = self.paint_lines(
+                            cx,
+                            &item.title,
+                            dvec2(x0, y + 14.0 + pic_h + 12.0),
+                            inner,
+                            (18.0, 24.0, 3),
+                            Weight::Semibold,
+                            fg,
+                        );
+                        self.paint_meta(cx, item, dvec2(x0, hy + 6.0), inner, &age);
+                        if !item.summary.is_empty() {
+                            self.paint_lines(
+                                cx,
+                                &item.summary,
+                                dvec2(x0, hy + 30.0),
+                                inner,
+                                (11.5, 17.0, 2),
+                                Weight::Regular,
+                                muted,
+                            );
+                        }
+                    }
+                    self.paint.face(
+                        cx,
+                        rect(x0, y + block.height - 1.0, inner, 1.0),
+                        border,
+                        0.0,
+                    );
+                    links.push((band, item));
+                }
+                Slot::Trio(picks) => {
+                    let card_w = Self::trio_card_width(inner);
+                    let pic_h = card_w * 0.5625;
+                    for (column, index) in picks.into_iter().enumerate() {
+                        let item = &items[index];
+                        let accent = Self::category_color(&palette, item);
+                        let age = relative_time(item.published_secs, now_secs, vi);
+                        let cx0 = x0 + column as f64 * (card_w + 16.0);
+                        let card = rect(cx0 - 6.0, y + 2.0, card_w + 12.0, block.height - 8.0);
+                        if hovered(card) {
+                            self.paint.face(cx, card, hover_bg, 6.0);
+                        }
+                        let pic = rect(cx0, y + 8.0, card_w, pic_h);
+                        self.paint_picture(cx, item, pic, accent);
+                        let hy = self.paint_lines(
+                            cx,
+                            &item.title,
+                            dvec2(cx0, y + 8.0 + pic_h + 10.0),
+                            card_w,
+                            (13.5, 20.0, 3),
+                            Weight::Semibold,
+                            fg,
+                        );
+                        self.paint_meta(cx, item, dvec2(cx0, hy + 6.0), card_w, &age);
+                        links.push((card, item));
+                    }
+                    self.paint.face(
+                        cx,
+                        rect(x0, y + block.height - 1.0, inner, 1.0),
+                        border,
+                        0.0,
+                    );
+                }
+                Slot::Band => {
+                    let label = if vi { "MỚI NHẤT" } else { "LATEST" };
+                    self.paint.text(
+                        cx,
+                        label,
+                        rect(x0, y + 14.0, inner, 18.0),
+                        0.0,
+                        (10.0, Weight::Semibold, muted),
+                    );
+                    self.paint.face(
+                        cx,
+                        rect(x0, y + 33.0, 18.0, 1.0),
+                        alpha(palette.accent, 0.7),
+                        0.0,
+                    );
+                }
+                Slot::Row(index) => {
+                    let item = &items[index];
+                    let accent = Self::category_color(&palette, item);
+                    let age = relative_time(item.published_secs, now_secs, vi);
+                    if hovered(band) {
+                        self.paint.face(cx, band, hover_bg, 0.0);
+                    }
+                    if item.breaking {
+                        self.paint.face(
+                            cx,
+                            rect(page.pos.x + 1.0, y + 12.0, 2.0, block.height - 24.0),
+                            accent,
+                            1.0,
+                        );
+                    }
+                    // A wide page puts the picture at the left, a phone at the right; a story
+                    // with no picture takes the whole line instead of showing a stand-in.
+                    let (pic_w, pic_h) = if wide { (136.0, 77.0) } else { (88.0, 60.0) };
+                    let pictured = !item.image.is_empty();
+                    let (pic_x, text_x) = if !pictured {
+                        (x0, x0)
+                    } else if wide {
+                        (x0, x0 + pic_w + 16.0)
+                    } else {
+                        (x0 + inner - pic_w, x0)
+                    };
+                    let text_w = if pictured {
+                        (inner - pic_w - 16.0).max(80.0)
+                    } else {
+                        inner
+                    };
+                    if pictured {
+                        self.paint_picture(cx, item, rect(pic_x, y + 12.0, pic_w, pic_h), accent);
+                    }
+                    let size = if wide { 14.5 } else { 13.5 };
+                    let hy = self.paint_lines(
+                        cx,
+                        &item.title,
+                        dvec2(text_x, y + 11.0),
+                        text_w,
+                        (size, size + 6.0, 2),
+                        Weight::Semibold,
+                        fg,
+                    );
+                    self.paint_meta(cx, item, dvec2(text_x, hy + 4.0), text_w, &age);
+                    if !item.summary.is_empty() {
+                        self.paint_lines(
+                            cx,
+                            &item.summary,
+                            dvec2(text_x, hy + 24.0),
+                            text_w,
+                            (11.0, 16.0, if wide { 2 } else { 1 }),
+                            Weight::Regular,
+                            muted,
+                        );
+                    }
+                    if block.top + block.height < total_h - 6.0 {
+                        self.paint.face(
+                            cx,
+                            rect(x0, y + block.height - 1.0, inner, 1.0),
+                            border,
+                            0.0,
+                        );
+                    }
+                    links.push((band, item));
                 }
             }
-
+        }
+        for (place, item) in links {
             if !item.url.is_empty() {
                 self.hit_cards.push(HitCard {
-                    rect: row,
+                    rect: place,
                     url: item.url.clone(),
                 });
             }
@@ -1510,7 +1777,6 @@ impl NewsPage {
         let board = self.view.news_board(cx, ids!(board));
         if let Some(mut inner) = board.borrow_mut() {
             inner.items = items;
-            inner.wire_offsets.clear();
             inner.calendar = self
                 .calendar
                 .iter()

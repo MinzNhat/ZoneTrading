@@ -145,30 +145,66 @@ pub struct ZtButton {
     /// Focus that came from the keyboard gets a ring.
     #[rust]
     focus_ring: bool,
+    /// How chosen it looks, 0 to 1: it follows `active` over a moment instead of jumping.
+    #[rust]
+    lit: f64,
+    #[rust]
+    lit_at: f64,
+    #[rust]
+    lit_drawn: bool,
+    #[rust]
+    lit_frame: NextFrame,
 }
+
+/// Seconds a button takes to look chosen, or no longer chosen.
+const LIT_SECS: f64 = 0.16;
 
 impl ZtButton {
     /// Ground, border and the colour of the content.
     fn look(&self, palette: &Palette) -> (Rgba, Rgba, Rgba) {
+        let target = if self.active { 1.0 } else { 0.0 };
+        if self.lit == target {
+            return self.look_as(palette, self.active);
+        }
+        let (from, to) = (self.look_as(palette, false), self.look_as(palette, true));
+        let t = (self.lit * self.lit * (3.0 - 2.0 * self.lit)) as f32;
+        let mix = |a: Rgba, b: Rgba| -> Rgba { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+        (mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2))
+    }
+
+    /// Steps `lit` toward `active` by the time that passed; true while it still has a way to go.
+    fn step_lit(&mut self, now: f64) -> bool {
+        let target = if self.active { 1.0 } else { 0.0 };
+        let step = (now - self.lit_at).max(0.0) / LIT_SECS;
+        self.lit_at = now;
+        self.lit = if self.lit < target {
+            (self.lit + step).min(target)
+        } else {
+            (self.lit - step).max(target)
+        };
+        self.lit != target
+    }
+
+    fn look_as(&self, palette: &Palette, active: bool) -> (Rgba, Rgba, Rgba) {
         let ink = self.tone.colour(palette);
         let veil = |amount| alpha(palette.foreground, amount);
         match self.variant {
-            ButtonVariant::Ghost if self.active => (palette.accent_tint, CLEAR, palette.accent),
+            ButtonVariant::Ghost if active => (palette.accent_tint, CLEAR, palette.accent),
             ButtonVariant::Ghost if self.hover => {
                 let amount = if self.down { 0.12 } else { 0.07 };
                 (veil(amount), CLEAR, palette.foreground)
             }
             ButtonVariant::Close if self.hover => (palette.danger, CLEAR, WHITE),
             ButtonVariant::Ghost | ButtonVariant::Close => (CLEAR, CLEAR, ink),
-            ButtonVariant::Secondary if self.hover || self.active => {
+            ButtonVariant::Secondary if self.hover || active => {
                 (palette.secondary_hover, CLEAR, ink)
             }
             ButtonVariant::Secondary => (palette.secondary, CLEAR, ink),
             ButtonVariant::Primary if self.hover => (palette.accent_hover, CLEAR, WHITE),
             ButtonVariant::Primary => (palette.accent, CLEAR, WHITE),
-            ButtonVariant::Soft if self.hover || self.active => (veil(0.10), veil(0.20), ink),
+            ButtonVariant::Soft if self.hover || active => (veil(0.10), veil(0.20), ink),
             ButtonVariant::Soft => (veil(0.05), veil(0.10), ink),
-            ButtonVariant::Outline if self.active => {
+            ButtonVariant::Outline if active => {
                 let line = alpha(palette.accent, 0.42);
                 (palette.accent_tint, line, palette.accent)
             }
@@ -317,6 +353,14 @@ impl ZtButton {
 
 impl Widget for ZtButton {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope<'_, '_>) {
+        if self.lit_frame.is_event(event).is_some() {
+            self.lit_frame = if self.step_lit(Cx::time_now()) {
+                cx.new_next_frame()
+            } else {
+                NextFrame::default()
+            };
+            self.redraw(cx);
+        }
         if !self.visible {
             return;
         }
@@ -388,6 +432,15 @@ impl Widget for ZtButton {
             return DrawStep::done();
         }
         let palette = Theme::current(cx).palette();
+        let target = if self.active { 1.0 } else { 0.0 };
+        if !self.lit_drawn {
+            // A button appears as it is; only later changes are eased.
+            self.lit_drawn = true;
+            self.lit = target;
+        } else if self.lit != target && self.lit_frame == NextFrame::default() {
+            self.lit_at = Cx::time_now();
+            self.lit_frame = cx.new_next_frame();
+        }
         let (mut ground, mut line, mut ink) = self.look(&palette);
         if let Some(tint) = self.tint {
             let amount = if self.hover { 0.15 } else { 0.09 };
