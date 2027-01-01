@@ -410,7 +410,7 @@ pub struct CandleChart {
     coast: Option<(f64, f64, NextFrame)>,
     /// Wheel zoom still to apply (as a log of the factor), where, and the frame it waits on.
     #[rust]
-    wheel_zoom: Option<(f64, f64, NextFrame)>,
+    wheel_zoom: Option<(f64, f64, f64, NextFrame)>,
     /// A trade line held near the top or bottom edge: where the pointer is, the time of the last
     /// step and the frame it waits on. The chart keeps moving that way under it.
     #[rust]

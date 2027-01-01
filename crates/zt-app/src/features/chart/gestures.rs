@@ -18,8 +18,9 @@ const COAST_STOP_PACE: f64 = 25.0;
 const COAST_FRICTION: f64 = 4.0;
 /// A finger that held still this long before letting go does not glide.
 const COAST_STALE: f64 = 0.08;
-/// The share of the wheel zoom still to go that each frame applies.
-const WHEEL_ZOOM_SHARE: f64 = 0.35;
+/// How fast the wheel zoom still to go runs out, in seconds: about 95% of a notch lands within
+/// three of these, whatever the frame rate.
+const WHEEL_ZOOM_EASE: f64 = 0.04;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Gesture {
@@ -292,8 +293,10 @@ impl CandleChart {
                 } else {
                     // The same zoom as before, spread over a few frames instead of one jump.
                     let log = -wheel.scroll.y.clamp(-240.0, 240.0) * 0.0015;
-                    let pending = self.wheel_zoom.map_or(0.0, |(left, _, _)| left);
-                    self.wheel_zoom = Some((pending + log, wheel.abs.x, cx.new_next_frame()));
+                    let (pending, last) = self
+                        .wheel_zoom
+                        .map_or((0.0, Cx::time_now()), |(left, _, last, _)| (left, last));
+                    self.wheel_zoom = Some((pending + log, wheel.abs.x, last, cx.new_next_frame()));
                 }
                 true
             }
@@ -700,16 +703,19 @@ impl CandleChart {
                 self.redraw(cx);
             }
         }
-        if let Some((left, x, next)) = self.wheel_zoom {
+        if let Some((left, x, last, next)) = self.wheel_zoom {
             if next.is_event(event).is_some() {
+                // By the time that passed, not by the frame: late frames take a bigger step.
+                let now = Cx::time_now();
+                let share = 1.0 - (-(now - last).max(0.0) / WHEEL_ZOOM_EASE).exp();
                 let step = if left.abs() < 0.002 {
                     left
                 } else {
-                    left * WHEEL_ZOOM_SHARE
+                    left * share
                 };
                 self.zoom_at(x, step.exp());
                 let left = left - step;
-                self.wheel_zoom = (left != 0.0).then(|| (left, x, cx.new_next_frame()));
+                self.wheel_zoom = (left != 0.0).then(|| (left, x, now, cx.new_next_frame()));
                 self.redraw(cx);
             }
         }
