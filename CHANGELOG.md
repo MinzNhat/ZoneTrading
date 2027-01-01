@@ -6,6 +6,14 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.21] - 2027-01-01
+
+### Fixed
+- Web: a mouse wheel notch now glides over a few frames, as browsers scroll pages, instead of jumping at once. Lists, the News page, the economic calendar and chart zoom scroll smoothly in the browser as they do in the Windows app (new SDK patch `makepad-web-smooth-wheel.patch`).
+- Zoni: after drawing, its cursor carries on from where the drawing cursor stopped instead of jumping to the middle of the chart.
+- AI tools (MCP): `position_status` fetches one-minute candles again when the cached ones do not reach back to a plan's start, and says in `note` when a plan had to be judged on the chart's timeframe; an `alertMessage` longer than 200 characters is refused with the limit instead of being cut quietly.
+- The MCP connection steps use a plain hyphen instead of a long dash.
+
 ## [1.0.20] - 2027-01-01
 
 ### Fixed

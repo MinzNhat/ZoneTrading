@@ -30,6 +30,8 @@ pub const ZONI_AUTHOR_VALUE: &str = "zoni";
 pub const ZONI_GROUP_KEY: &str = "zonetrading.zoniGroup";
 /// Longest group name kept.
 pub const ZONI_GROUP_MOST: usize = 64;
+/// The longest price alert message kept; a longer one is refused, never cut quietly.
+pub const ALERT_MESSAGE_MOST: usize = 200;
 /// Hard serialized payload ceiling for `get_candles` responses (~40 KB).
 pub const CANDLES_BUDGET_BYTES: usize = 40_000;
 /// Maximum items in a single `draw` command.

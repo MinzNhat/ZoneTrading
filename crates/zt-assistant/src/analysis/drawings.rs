@@ -1163,7 +1163,7 @@ pub fn apply_drawing_fields(drawing: &mut Drawing, fields: &Map<String, Value>) 
             }
             "alertMessage" => {
                 if let Some(message) = v.as_str() {
-                    let message: String = message.chars().take(200).collect();
+                    let message: String = message.chars().take(super::ALERT_MESSAGE_MOST).collect();
                     drawing.set("alertMessage", message);
                 }
             }

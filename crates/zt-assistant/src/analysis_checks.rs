@@ -83,8 +83,15 @@ fn check_alert_fields(
         }
     }
     if let Some(message) = fields.get("alertMessage") {
-        if !message.is_string() {
+        let Some(text) = message.as_str() else {
             return Err("alertMessage must be text".into());
+        };
+        let length = text.chars().count();
+        if length > crate::analysis::ALERT_MESSAGE_MOST {
+            return Err(format!(
+                "alertMessage is {length} characters; keep it to {} or fewer",
+                crate::analysis::ALERT_MESSAGE_MOST
+            ));
         }
     }
     Ok(())
@@ -828,5 +835,12 @@ mod tests {
         assert!(check_item_keys(&word).is_err());
         let message = json!({ "type": "level", "price": 1.0, "alertMessage": 5 });
         assert!(check_item_keys(&message).is_err());
+        let long = "x".repeat(crate::analysis::ALERT_MESSAGE_MOST + 1);
+        let too_long = json!({ "type": "level", "price": 1.0, "alertMessage": long });
+        let refused = check_item_keys(&too_long).unwrap_err();
+        assert!(refused.contains("200"), "{refused}");
+        let most = "x".repeat(crate::analysis::ALERT_MESSAGE_MOST);
+        let fits = json!({ "type": "level", "price": 1.0, "alertMessage": most });
+        assert!(check_item_keys(&fits).is_ok());
     }
 }

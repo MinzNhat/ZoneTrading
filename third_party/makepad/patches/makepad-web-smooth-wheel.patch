@@ -1,0 +1,69 @@
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -4253,14 +4253,59 @@
+             if (e.deltaMode === 1) fac = 40
+             else if (e.deltaMode === 2) fac = window.offsetHeight
+ 
++            if (!last_was_wheel) {
++                // A touchpad already sends small, frequent deltas: pass them on as they come.
++                this.to_wasm.ToWasmScroll({
++                    x: e.pageX,
++                    y: e.pageY,
++                    modifiers: pack_key_modifier(e),
++                    is_touch: true,
++                    scroll_x: e.deltaX * fac,
++                    scroll_y: e.deltaY * fac,
++                    time: e.timeStamp / 1000.0,
++                });
++                this.do_wasm_pump();
++                return;
++            }
++            // A mouse wheel notch is one big jump. Browsers glide it over a few frames when they
++            // scroll a page; do the same, so lists and charts move like native pages do.
++            wheel.x = e.pageX;
++            wheel.y = e.pageY;
++            wheel.modifiers = pack_key_modifier(e);
++            wheel.dx += e.deltaX * fac;
++            wheel.dy += e.deltaY * fac;
++            if (!wheel.frame) {
++                wheel.last = performance.now();
++                wheel.frame = window.requestAnimationFrame(glide_wheel);
++            }
++        };
++        // Seconds in which most of a notch lands: about 95% within three of these.
++        const WHEEL_EASE = 0.04;
++        var wheel = { x: 0, y: 0, modifiers: 0, dx: 0, dy: 0, last: 0, frame: 0 };
++        const glide_wheel = () => {
++            const now = performance.now();
++            const dt = Math.max(0, Math.min(0.1, (now - wheel.last) / 1000));
++            wheel.last = now;
++            const share = 1 - Math.exp(-dt / WHEEL_EASE);
++            let sx = wheel.dx * share;
++            let sy = wheel.dy * share;
++            if (Math.abs(wheel.dx - sx) < 0.5 && Math.abs(wheel.dy - sy) < 0.5) {
++                sx = wheel.dx;
++                sy = wheel.dy;
++            }
++            wheel.dx -= sx;
++            wheel.dy -= sy;
++            wheel.frame = (wheel.dx !== 0 || wheel.dy !== 0)
++                ? window.requestAnimationFrame(glide_wheel) : 0;
++            if (sx === 0 && sy === 0) return;
+             this.to_wasm.ToWasmScroll({
+-                x: e.pageX,
+-                y: e.pageY,
+-                modifiers: pack_key_modifier(e),
+-                is_touch: !last_was_wheel,
+-                scroll_x: e.deltaX * fac,
+-                scroll_y: e.deltaY * fac,
+-                time: e.timeStamp / 1000.0,
++                x: wheel.x,
++                y: wheel.y,
++                modifiers: wheel.modifiers,
++                is_touch: false,
++                scroll_x: sx,
++                scroll_y: sy,
++                time: now / 1000.0,
+             });
+             this.do_wasm_pump();
+         };
