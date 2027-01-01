@@ -449,9 +449,10 @@ impl App {
         let ui = self.ui.clone();
         let widget = |path: &[LiveId]| ui.widget(cx, path).area().rect(cx);
         let rect = match command {
-            Command::Theme { .. } | Command::Accent(_) | Command::Language { .. } => {
-                widget(ids!(settings_button))
-            }
+            Command::Theme { .. }
+            | Command::Accent(_)
+            | Command::InterfaceSize(_)
+            | Command::Language { .. } => widget(ids!(settings_button)),
             Command::Layout(_) => widget(ids!(arrangement)),
             Command::Timeframe { .. } if chart.is_none() => widget(ids!(interval_pick)),
             Command::ChartType { .. } if chart.is_none() => widget(ids!(kind_pick)),

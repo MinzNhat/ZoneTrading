@@ -25,6 +25,7 @@ impl App {
                 theme: self.theme,
                 locale: self.locale,
                 accent: self.prefs.accent,
+                scale: self.prefs.scale,
                 trade_accounts: self.trade_account_choices(),
                 quick_bar,
             },

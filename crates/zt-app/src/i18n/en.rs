@@ -805,6 +805,8 @@ pub fn text(message: Message) -> &'static str {
         Message::ResetPaper => "Reset paper balance",
         Message::ColourMode => "Color mode",
         Message::LanguageLabel => "Language",
+        Message::InterfaceSize => "Interface size",
+        Message::SizeAuto => "Auto",
         Message::Light => "Light",
         Message::Dark => "Dark",
         Message::Appearance => "Appearance",

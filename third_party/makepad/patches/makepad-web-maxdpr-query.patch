@@ -1,0 +1,38 @@
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -9,6 +9,12 @@
+ // the runtime lowers it: an app scales its own targets on measured GPU time.
+ export const MAKEPAD_WEBGL_PIXEL_BUDGET = Infinity;
+ 
++function makepad_is_phone() {
++    const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
++    const short_side = Math.min(window.screen.width, window.screen.height);
++    return coarse && short_side < 600;
++}
++
+ function makepad_positive_number(value, fallback) {
+     const number = Number(value);
+     return Number.isFinite(number) && number > 0 ? number : fallback;
+@@ -3897,15 +3903,20 @@
+             return this.render_quality;
+         }
+         const canvas = this.canvas;
++        // The page's address may set them too (`?maxdpr=2`), to compare on a device.
++        const query = new URLSearchParams(window.location.search);
+         const read_number = (name, fallback) => {
+-            const attribute = canvas.getAttribute(name);
++            const attribute = query.get(name) ?? canvas.getAttribute(name);
+             return makepad_positive_number(attribute, fallback);
+         };
+         // Optional page-author choices; without them the drawable follows
+         // the device (see MAKEPAD_WEBGL_PIXEL_BUDGET).
+         this.render_quality = {
+             pixel_budget: read_number("renderpixelbudget", MAKEPAD_WEBGL_PIXEL_BUDGET),
+-            dpr_ceiling: read_number("maxdpr", Infinity),
++            // A phone's browser draws at most 2 device pixels a point unless the page says
++            // otherwise (`?maxdpr=3`): a 3x screen filled 2.25 times the pixels for text that
++            // reads the same, and the GPU ran hot and dropped frames while things moved.
++            dpr_ceiling: read_number("maxdpr", makepad_is_phone() ? 2 : Infinity),
+         };
+         return this.render_quality;
+     }

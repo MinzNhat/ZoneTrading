@@ -807,6 +807,8 @@ pub fn text(message: Message) -> &'static str {
         Message::ResetPaper => "Đặt lại số dư mô phỏng",
         Message::ColourMode => "Chế độ màu",
         Message::LanguageLabel => "Ngôn ngữ",
+        Message::InterfaceSize => "Cỡ giao diện",
+        Message::SizeAuto => "Tự động",
         Message::Light => "Sáng",
         Message::Dark => "Tối",
         Message::Appearance => "Giao diện",

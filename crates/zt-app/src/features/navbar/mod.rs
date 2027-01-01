@@ -7,6 +7,7 @@ use crate::i18n::{Locale, Message};
 use makepad_widgets::{popover::PopoverWidgetExt, text_input::TextInputAction, *};
 use tabs::{TabsAction, WorkspaceTabsWidgetExt, FOOT};
 use zt_application::auth::Account;
+pub use zt_application::preferences::ui_scale::{UiScale, CHOICES};
 use zt_application::workspaces::WorkspaceId;
 use zt_core::market::symbols::short_name;
 use zt_ui::{
@@ -334,7 +335,31 @@ mod dsl {
                                         accent_scroll := ScrollYView{
                                         width: Fill height: Fit
                                         flow: Down spacing: 8 padding: 8
-                                        accent_heading := ZtLabel{ size: 12 weight: Weight.Medium margin: Inset{left: 3 top: 2} }
+                                        // Reset beside the title: always in sight, never scrolled away.
+                                        View{
+                                            width: Fill height: Fit
+                                            flow: Right align: Align{y: 0.5}
+                                            accent_heading := ZtLabel{ width: Fill size: 12 weight: Weight.Medium margin: Inset{left: 3} }
+                                            accent_reset := ZtButton{ width: Fit height: 24 radius: 5 padding_x: 6 gap: 5 size: 11 icon: IconName.RotateCcw icon_size: 12 tone: Tone.Muted }
+                                        }
+                                        // How large the whole app is drawn on this device.
+                                        View{
+                                            width: Fill height: 18
+                                            flow: Right spacing: 6 align: Align{y: 0.5}
+                                            padding: Inset{left: 3}
+                                            ZtIcon{ width: 13 height: 13 icon: IconName.TextSize tone: Tone.Muted stroke: 1.7 }
+                                            scale_heading := ZtLabel{ size: 10 tone: Tone.Muted }
+                                        }
+                                        View{
+                                            width: Fill height: Fit
+                                            flow: Right spacing: 4
+                                            scale_auto := ZtButton{ width: Fit height: 26 radius: 5 padding_x: 8 size: 11 variant: ButtonVariant.Ghost }
+                                            scale_100 := ZtButton{ width: Fill height: 26 radius: 5 padding_x: 4 size: 11 variant: ButtonVariant.Ghost }
+                                            scale_110 := ZtButton{ width: Fill height: 26 radius: 5 padding_x: 4 size: 11 variant: ButtonVariant.Ghost }
+                                            scale_125 := ZtButton{ width: Fill height: 26 radius: 5 padding_x: 4 size: 11 variant: ButtonVariant.Ghost }
+                                            scale_150 := ZtButton{ width: Fill height: 26 radius: 5 padding_x: 4 size: 11 variant: ButtonVariant.Ghost }
+                                        }
+                                        Line{}
                                         View{
                                             width: Fill height: 18
                                             flow: Right spacing: 6 align: Align{y: 0.5}
@@ -346,8 +371,6 @@ mod dsl {
                                         Line{}
                                         accent_custom_label := ZtLabel{ size: 10 tone: Tone.Muted margin: Inset{left: 3} }
                                         accent_picker := ZtColourPicker{}
-                                        Line{}
-                                        accent_reset := ZtButton{ width: Fill height: 28 radius: 5 padding_x: 8 gap: 6 justify: 0.0 icon: IconName.RotateCcw icon_size: 13 tone: Tone.Muted }
                                         }
                                     }
                                 }
@@ -445,6 +468,8 @@ pub enum NavAction {
     FixSync,
     Theme(Theme),
     Locale(Locale),
+    /// How large the whole interface is drawn on this device.
+    UiScale(UiScale),
     Reload,
     /// Installs the newer build the server offers.
     Update,
@@ -494,6 +519,7 @@ pub struct NavState<'a> {
     pub theme: Theme,
     pub locale: Locale,
     pub accent: Option<u32>,
+    pub scale: UiScale,
     /// The accounts trading can switch to, as the bottom panel lists them: (id, name, chosen).
     pub trade_accounts: Vec<(LiveId, String, bool)>,
     /// Quick Buy/Sell bar placement: 0 = Off, 1 = Top, 2 = Bottom.
@@ -531,6 +557,8 @@ pub struct Navbar {
     quick_bar: u8,
     #[rust]
     accent: Option<u32>,
+    #[rust]
+    scale: UiScale,
     #[rust]
     trade_accounts: Vec<(LiveId, String, bool)>,
     /// Open tabs with the line shown under their name.
@@ -964,8 +992,17 @@ impl Navbar {
             (ids!(accent_heading), Message::Appearance),
             (ids!(accent_presets_label), Message::AccentPresets),
             (ids!(accent_custom_label), Message::AccentCustom),
+            (ids!(scale_heading), Message::InterfaceSize),
         ] {
             accent_content.widget(cx, id).set_text(cx, text(message));
+        }
+        let auto = accent_content.zt_button(cx, ids!(scale_auto));
+        auto.set_text(cx, text(Message::SizeAuto));
+        auto.set_active(cx, self.scale == UiScale::Auto);
+        for (id, percent) in scale_buttons() {
+            let button = accent_content.zt_button(cx, id);
+            button.set_text(cx, &format!("{percent}%"));
+            button.set_active(cx, self.scale == UiScale::Percent(percent));
         }
         for (id, message) in [
             (ids!(account_mode_label), Message::TradingAccount),
@@ -1212,6 +1249,20 @@ impl Navbar {
             self.fill_texts(cx);
             self.report(cx, NavAction::Accent(None));
         }
+        let mut picked = accent_content
+            .zt_button(cx, ids!(scale_auto))
+            .clicked(actions)
+            .then_some(UiScale::Auto);
+        for (id, percent) in scale_buttons() {
+            if accent_content.zt_button(cx, id).clicked(actions) {
+                picked = Some(UiScale::Percent(percent));
+            }
+        }
+        if let Some(scale) = picked {
+            self.scale = scale;
+            self.fill_texts(cx);
+            self.report(cx, NavAction::UiScale(scale));
+        }
         for menu in [ids!(settings_top), ids!(settings_bottom)] {
             if let Some(id) = self.view.zt_menu(cx, menu).selected(actions) {
                 self.close_popovers(cx);
@@ -1328,15 +1379,13 @@ impl Widget for Navbar {
     }
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        // The appearance panel is about 680 tall: a lower window scrolls it instead.
+        // The appearance panel is about 750 tall: a lower window (or a larger interface size)
+        // scrolls it instead of cutting its end off. The popover keeps itself inside the window.
         let tall = cx.current_pass_size().y;
         let content = self.view.popover(cx, ids!(accent_select)).content();
         if let Some(mut scroll) = content.view(cx, ids!(accent_scroll)).borrow_mut() {
-            scroll.walk.height = if tall < 760.0 {
-                Size::Fixed((tall - 120.0).max(240.0))
-            } else {
-                Size::fit()
-            };
+            scroll.walk.height = Size::fit();
+            scroll.walk.max_height = Some(FitBound::Abs((tall - 48.0).max(240.0)));
         }
         let width = cx.peek_walk_turtle(walk).size.x;
         self.arrange(cx, width);
@@ -1373,6 +1422,7 @@ impl NavbarRef {
         bar.theme = state.theme;
         bar.locale = state.locale;
         bar.accent = state.accent;
+        bar.scale = state.scale;
         bar.trade_accounts.clone_from(&state.trade_accounts);
         bar.quick_bar = state.quick_bar;
         let signed = state.account.is_some();
@@ -1574,4 +1624,20 @@ impl NavbarRef {
             .filter(|action| *action != NavAction::None)
             .collect()
     }
+}
+
+/// The fixed sizes' buttons in the appearance popover.
+fn scale_buttons() -> [(&'static [LiveId], u16); 4] {
+    let ids: [&'static [LiveId]; 4] = [
+        ids!(scale_100),
+        ids!(scale_110),
+        ids!(scale_125),
+        ids!(scale_150),
+    ];
+    [
+        (ids[0], CHOICES[0]),
+        (ids[1], CHOICES[1]),
+        (ids[2], CHOICES[2]),
+        (ids[3], CHOICES[3]),
+    ]
 }

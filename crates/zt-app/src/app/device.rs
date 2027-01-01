@@ -21,7 +21,8 @@ impl App {
             Some(hex) => format!("#{:06x}", hex & 0xff_ffff),
             None => "0".to_string(),
         };
-        let text = format!("{theme} {locale} {zone} {bar} {hand} {accent}");
+        let scale = self.prefs.scale.text();
+        let text = format!("{theme} {locale} {zone} {bar} {hand} {accent} {scale}");
         self.device.save(cx, text.as_bytes());
         let look = self.look();
         self.prefs.appearance.put(cx, look);
@@ -116,5 +117,33 @@ impl App {
             }
         });
         zt_ui::tokens::set_accent_colour_quiet(self.prefs.accent);
+        let scale = words.next().and_then(|word| std::str::from_utf8(word).ok());
+        self.prefs.scale =
+            zt_application::preferences::ui_scale::UiScale::parse(scale.unwrap_or_default());
+    }
+
+    /// Draws the interface at the size chosen on this device, for the screen the window is on.
+    pub(in crate::app) fn apply_ui_scale(&mut self, cx: &mut Cx) {
+        // Phones and tablets are drawn at their own size: the choice is for desktops.
+        if matches!(cx.os_type(), OsType::Android(_) | OsType::Ios(_)) {
+            return;
+        }
+        let Some(id) = self.ui.window(cx, ids!(main_window)).window_id() else {
+            return;
+        };
+        if !cx.windows.is_valid(id) {
+            return;
+        }
+        let window = &cx.windows[id];
+        let wanted = self.prefs.scale.factor(window.native_dpi_factor());
+        let same = match (wanted, window.dpi_override) {
+            (Some(a), Some(b)) => (a - b).abs() < 0.001,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            cx.set_window_dpi_override(id, wanted);
+            cx.redraw_all();
+        }
     }
 }

@@ -6,6 +6,25 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.1.2027] - 2027-01-01
+
+### Fixed
+- Sharp text everywhere (the app, the Web, Admin) at fractional display scales such as 125%: each letter is now stretched by a fraction so the tops of lowercase letters and capitals land on whole pixels, the light hinting the system and browsers give their own text. Before, at 11 px text on a 125% screen the flat tops fell half way across a pixel row and every line looked soft. At 100% and on phones nothing visible changes.
+- Sharp icons: every icon is placed on whole screen pixels after the shifts of the views it sits in. Inside some views at 125% they sat half a pixel low, so every level line of every icon (navbar, menus, drawing tools, bottom tabs) spread over two rows.
+- Web: moves of the mouse and fingers reach the app at the start of the next display frame, so that frame draws them, and several moves in one frame are taken together: a fast drag of the chart or an axis no longer misses a frame when a move lands just after one was drawn.
+- Web: a single notch of the mouse wheel zooms the chart as smoothly as the app. Each part of the notch now reaches the app at the start of the display frame that draws it, where before the chart drew only every other frame while a notch glided; the chart also zooms as soon as a part arrives instead of one frame later.
+- Even borders on desktop screens at 125%: every panel, button, field and tab now sits on whole device pixels and its lines are a whole number of them, where a box at a fractional place spread an edge over two faint rows, so one edge looked thin and crisp and the next thick and soft. Phones and other dense screens (2x and more) are drawn as before.
+- Icons in the light theme on desktop screens match their text: their lines are a little heavier (dark lines read thinner on a light ground than light lines on a dark one), curves and slanted lines are no longer drawn wider than straight lines, and the faintest edge pixels, which read as blur, are dropped. A large icon (at a larger interface size) gets lines of the nearest whole width instead of always the thinner one. The dark theme and phones are unchanged.
+- Dark text on a light ground is crisper on desktop screens: the soft edges of its letters get the contrast boost system text has, and semibold text also drops its faint outer fringe. Light text and phones are unchanged.
+- The Appearance panel stays inside the window and scrolls, where its end was cut off on a low window or at a larger interface size.
+
+### Added
+- Interface size, in Settings > Appearance: Auto, 100%, 110%, 125% or 150%, kept on the device. Auto draws the app at 125% on a screen Windows leaves at 100%, the size most people know, and changes nothing on scaled screens, phones and tablets. Zoni can set it too (`set_interface_size`, through the app or an MCP link), moving its pointer to the same buttons.
+- Reset sits beside the Appearance title, always in sight, where it used to be the last row under the colour grid.
+- The price axis and the time axis keep stretching for a short moment when let go while moving, a shorter and slower glide than the chart's after a throw, and a chart whose prices were set by hand also glides up and down.
+- The symbol search list (Ctrl+K) glides on after a flick on a touch screen, as the news list does, where it used to stop dead as the finger lifted.
+- Web on phones: the page draws at most 2 device pixels a point, where a 3x screen (recent iPhones) filled 2.25 times the pixels for text that reads the same: animations and dragging the chart no longer stutter and the phone stays cooler. `?maxdpr=3` in the address draws at the full density again; `?maxdpr=` also sets a limit on any device.
+
 ## [1.0.25] - 2027-01-01
 
 ### Fixed

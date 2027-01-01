@@ -16,7 +16,9 @@ const GRID: f64 = 24.0;
 const ATLAS: usize = 512;
 /// Free pixels around each picture, so a thick line on the edge is whole.
 const PAD: usize = 2;
-/// Curves and slanted lines spread over more pixels; this much more makes them look as dark.
+/// How much wider curves and slanted lines are drawn on a phone's dense screen, where that
+/// keeps them as full as straight lines. None on a desktop screen: there a wider one read as
+/// thicker and blurred.
 const SLANTED: f64 = 0.2;
 
 script_mod! {
@@ -27,9 +29,27 @@ script_mod! {
         ..mod.draw.DrawQuad
         atlas: texture_2d(float)
 
+        // On a device pixel where it lands on screen, after the shifts of the views it sits in:
+        // the picture's lines were worked out on whole pixels, and half a pixel off (a view
+        // placed at a fractional height at 125%) split every level line over two rows.
+        vertex: fn() {
+            let dpi = max(self.draw_pass.dpi_factor, 0.0001)
+            let shift = self.draw_list.view_shift
+            let at = self.rect_pos + shift
+            let snapped = vec2(floor(at.x * dpi + 0.5), floor(at.y * dpi + 0.5)) / dpi - shift
+            let place = mix(self.rect_pos, snapped, step(dpi, 1.99))
+            self.vertex_pos = self.clip_and_transform_vertex(place, self.rect_size)
+        }
+
+        // Dark ink on a light desktop screen: the faintest edge pixels read as blur there and
+        // are dropped; light ink, and phones, are left as they are.
         pixel: fn() {
             let at = (self.origin + self.pos * self.extent) / 512.0
-            let a = self.atlas.sample(at).x * self.color.w
+            let cover = self.atlas.sample(at).x
+            let ink = dot(self.color.xyz, vec3(0.2126, 0.7152, 0.0722))
+            let dpi = max(self.draw_pass.dpi_factor, 0.0001)
+            let dark = (1.0 - smoothstep(0.35, 0.65, ink)) * step(dpi, 1.99)
+            let a = mix(cover, smoothstep(0.06, 0.94, cover), dark) * self.color.w
             return vec4(self.color.xyz * a, a)
         }
     }
@@ -54,7 +74,7 @@ type Point = (f64, f64);
 #[derive(Default)]
 struct Atlas {
     texture: Option<Texture>,
-    places: HashMap<(Icon, usize, u32), (Texture, usize, usize)>,
+    places: HashMap<PlaceKey, (Texture, usize, usize)>,
     next: (usize, usize),
     row: usize,
 }
@@ -68,7 +88,18 @@ impl DrawIcon {
     pub fn draw(&mut self, cx: &mut Cx2d<'_, '_>, icon: Icon, at: Rect, stroke: f64, colour: Rgba) {
         let scale = cx.current_dpi_factor().max(0.5);
         let pixels = ((at.size.x * scale).round() as usize).clamp(4, 128);
-        let (texture, x, y) = place_of(cx, icon, pixels, stroke);
+        // Dark ink (the light theme) reads thinner than light ink at the same width, a
+        // light line on dark spreads into the ground: give it a heavier line to match.
+        let ink = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2];
+        // Phones (2x and more) keep their lines as they were.
+        let look = match (scale < 1.99, ink < 0.5) {
+            (false, _) => Look::Phone,
+            (true, false) => Look::Desktop,
+            // Its pointed slanted lines meet in dense tips: heavier, it read bolder than the rest.
+            (true, true) if icon == Icon::Agent => Look::Desktop,
+            (true, true) => Look::DesktopHeavy,
+        };
+        let (texture, x, y) = place_of(cx, icon, pixels, stroke, look);
         let full = pixels + PAD * 2;
         let half = full as f64 / scale * 0.5;
         let middle = at.pos + at.size * 0.5;
@@ -97,8 +128,9 @@ fn place_of(
     icon: Icon,
     pixels: usize,
     stroke: f64,
+    look: Look,
 ) -> (Texture, usize, usize) {
-    let key = (icon, pixels, (stroke * 16.0).round() as u32);
+    let key = (icon, pixels, (stroke * 16.0).round() as u32, look);
     if let Some(place) = cx.global::<Atlas>().places.get(&key) {
         return place.clone();
     }
@@ -147,7 +179,12 @@ fn place_of(
     atlas.next.0 += full;
     atlas.row = atlas.row.max(full);
     atlas.places.insert(key, (texture.clone(), x, y));
-    let picture = picture(&lines(icon.shapes()), pixels, stroke);
+    let picture = picture(
+        &lines(icon.shapes()),
+        pixels,
+        line_width(pixels, stroke, look),
+        look.slanted(),
+    );
     let mut data = texture.take_vec_u8(cx);
     for (row, line) in picture.chunks(full).enumerate() {
         let from = (y + row) * ATLAS + x;
@@ -254,11 +291,47 @@ impl Fit {
     }
 }
 
-/// How much of each pixel the lines cover, 0 to 255, row by row.
-fn picture(lines: &[Vec<Point>], pixels: usize, stroke: f64) -> Vec<u8> {
+/// An icon at a size, line weight and look, as kept in the atlas.
+type PlaceKey = (Icon, usize, u32, Look);
+
+/// How an icon's lines are drawn for the screen and ink it is shown with.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Look {
+    Phone,
+    Desktop,
+    DesktopHeavy,
+}
+
+impl Look {
+    /// How much wider its curves and slanted lines are than its straight ones.
+    fn slanted(self) -> f64 {
+        match self {
+            Look::Phone => SLANTED,
+            Look::Desktop | Look::DesktopHeavy => 0.0,
+        }
+    }
+}
+
+/// The width of an icon's lines in pixels.
+fn line_width(pixels: usize, stroke: f64, look: Look) -> f64 {
     let scale = pixels as f64 / GRID;
-    // Whole pixels, rather thinner than thicker: a part of a pixel only blurs the line.
-    let width = (stroke * scale + 0.1).floor().max(1.0);
+    if look == Look::Phone {
+        return (stroke * scale + 0.1).floor().max(1.0);
+    }
+    if look == Look::DesktopHeavy {
+        // A little heavier, not to whole or half pixels: the straight lines get a solid pixel
+        // and a faint one beside it, about as heavy as the curves around them.
+        return ((stroke * scale * 1.1 * 20.0).round() / 20.0).max(1.0);
+    }
+    // Whole pixels, a part of a pixel only blurs the line: the nearest, rather thinner at a
+    // half. Always rounding down left a big icon (at 150% and more) with the one-pixel lines
+    // of a small one, thin beside its text.
+    (stroke * scale + 0.3).floor().max(1.0)
+}
+
+/// How much of each pixel the lines cover, 0 to 255, row by row.
+fn picture(lines: &[Vec<Point>], pixels: usize, width: f64, slanted: f64) -> Vec<u8> {
+    let scale = pixels as f64 / GRID;
     let full = pixels + PAD * 2;
     let place = |value: f64| value * scale + PAD as f64;
     let mut lines: Vec<Vec<Point>> = lines
@@ -282,7 +355,7 @@ fn picture(lines: &[Vec<Point>], pixels: usize, stroke: f64) -> Vec<u8> {
     // and half a pixel away stays empty. Going over every pixel for every piece took
     // seconds on a phone's dense screen for the hundred icons of the tools menu.
     let mut near = vec![f64::NEG_INFINITY; full * full];
-    let reach = width * 0.5 + SLANTED + 1.0;
+    let reach = width * 0.5 + slanted + 1.0;
     let span = |low: f64, high: f64| {
         let from = (low - reach).floor().max(0.0) as usize;
         let to = ((high + reach).ceil().max(0.0) as usize).min(full);
@@ -298,7 +371,7 @@ fn picture(lines: &[Vec<Point>], pixels: usize, stroke: f64) -> Vec<u8> {
                 for column in span(a.0.min(b.0), a.0.max(b.0)) {
                     let pixel = (column as f64 + 0.5, row as f64 + 0.5);
                     let slot = &mut near[row * full + column];
-                    *slot = slot.max(depth(a, b, pixel, width));
+                    *slot = slot.max(depth(a, b, pixel, width, slanted));
                 }
             }
         }
@@ -309,7 +382,7 @@ fn picture(lines: &[Vec<Point>], pixels: usize, stroke: f64) -> Vec<u8> {
 }
 
 /// How far inside the drawn piece from `a` to `b` a point lies; below zero outside it.
-fn depth(a: Point, b: Point, at: Point, width: f64) -> f64 {
+fn depth(a: Point, b: Point, at: Point, width: f64, slanted: f64) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let length = dx * dx + dy * dy;
     let part = if length > 0.0 {
@@ -318,7 +391,7 @@ fn depth(a: Point, b: Point, at: Point, width: f64) -> f64 {
         0.0
     };
     let level = dx.abs() < 0.01 || dy.abs() < 0.01;
-    let width = if level { width } else { width + SLANTED };
+    let width = if level { width } else { width + slanted };
     width * 0.5 - (a.0 + dx * part - at.0).hypot(a.1 + dy * part - at.1)
 }
 
@@ -329,16 +402,25 @@ mod tests {
     #[test]
     fn level_lines_fill_whole_pixels() {
         // 14 px at a scale of 1.25.
-        let picture = picture(&lines(Icon::Minimize.shapes()), 18, 2.0);
+        let picture = picture(
+            &lines(Icon::Minimize.shapes()),
+            18,
+            line_width(18, 2.0, Look::Desktop),
+            Look::Desktop.slanted(),
+        );
         let middle = |row: usize| picture[row * 22 + 11];
         let ink = (0..22).map(middle).filter(|ink| *ink > 0);
         assert_eq!(ink.collect::<Vec<u8>>(), [255]);
     }
 
     /// Every pixel against every piece, as the icons were first drawn.
-    fn picture_by_every_pixel(lines: &[Vec<Point>], pixels: usize, stroke: f64) -> Vec<u8> {
+    fn picture_by_every_pixel(
+        lines: &[Vec<Point>],
+        pixels: usize,
+        width: f64,
+        slanted: f64,
+    ) -> Vec<u8> {
         let scale = pixels as f64 / GRID;
-        let width = (stroke * scale + 0.1).floor().max(1.0);
         let full = pixels + PAD * 2;
         let place = |value: f64| value * scale + PAD as f64;
         let mut lines: Vec<Vec<Point>> = lines
@@ -363,10 +445,10 @@ mod tests {
             for column in 0..full {
                 let pixel = (column as f64 + 0.5, row as f64 + 0.5);
                 let near = lines.iter().map(|line| match line.as_slice() {
-                    [only] => depth(*only, *only, pixel, width),
+                    [only] => depth(*only, *only, pixel, width, slanted),
                     line => line
                         .windows(2)
-                        .map(|piece| depth(piece[0], piece[1], pixel, width))
+                        .map(|piece| depth(piece[0], piece[1], pixel, width, slanted))
                         .fold(f64::NEG_INFINITY, f64::max),
                 });
                 let near = near.fold(f64::NEG_INFINITY, f64::max);
@@ -390,11 +472,14 @@ mod tests {
         ] {
             let lines = lines(icon.shapes());
             for (pixels, stroke) in [(14, 1.7), (21, 2.0), (51, 1.5), (64, 1.2)] {
-                assert_eq!(
-                    picture(&lines, pixels, stroke),
-                    picture_by_every_pixel(&lines, pixels, stroke),
-                    "{icon:?} {pixels}"
-                );
+                for look in [Look::Phone, Look::Desktop, Look::DesktopHeavy] {
+                    let width = line_width(pixels, stroke, look);
+                    assert_eq!(
+                        picture(&lines, pixels, width, look.slanted()),
+                        picture_by_every_pixel(&lines, pixels, width, look.slanted()),
+                        "{icon:?} {pixels} {look:?}"
+                    );
+                }
             }
         }
     }

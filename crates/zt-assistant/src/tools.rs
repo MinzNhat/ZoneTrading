@@ -167,6 +167,9 @@ pub enum Command {
     },
     /// `None` is the theme's own accent.
     Accent(Option<u32>),
+    /// How large the whole interface is drawn on this device: a percent of the system's
+    /// scale, or `None` for Auto.
+    InterfaceSize(Option<u16>),
     /// The app's language.
     Language {
         /// Vietnamese; otherwise English.
@@ -362,6 +365,13 @@ impl Command {
                 "Đọc thiết lập hiện tại".into(),
             ),
             Self::CloseGuide => say("Close the guide".into(), "Đóng hướng dẫn".into()),
+            Self::InterfaceSize(percent) => {
+                let size = percent.map(|one| format!("{one}%"));
+                say(
+                    format!("Interface size {}", size.clone().unwrap_or("Auto".into())),
+                    format!("Cỡ giao diện {}", size.unwrap_or("Tự động".into())),
+                )
+            }
             Self::DrawingTools => say(
                 "Read the drawing tools".into(),
                 "Đọc danh sách công cụ vẽ".into(),
@@ -709,6 +719,11 @@ pub fn specs() -> Vec<ToolSpec> {
             schema: object(json!({ "colour": { "type": "string", "description": "#RRGGBB or default" } }), &["colour"]),
         },
         ToolSpec {
+            name: "set_interface_size",
+            description: "Set how large the whole app is drawn on this device (Settings > Appearance > Interface size). \"auto\" draws at 125% on a screen Windows leaves at 100% and keeps the system's size elsewhere; a percent is of the system's own scale. Phones and tablets ignore it. Use it when the person finds the app too small or too large.",
+            schema: object(json!({ "size": { "type": "string", "enum": ["auto", "100", "110", "125", "150"] } }), &["size"]),
+        },
+        ToolSpec {
             name: "set_language",
             description: "Set the app's language.",
             schema: object(json!({ "language": { "type": "string", "enum": ["en", "vi"] } }), &["language"]),
@@ -1049,6 +1064,15 @@ pub fn parse(name: &str, input: &Value) -> Result<Command, String> {
             _ => return Err("`theme` must be dark or light".into()),
         },
         "set_accent" => Command::Accent(colour(text(input, "colour")?)?),
+        "set_interface_size" => match text(input, "size")? {
+            "auto" => Command::InterfaceSize(None),
+            size => match size.trim_end_matches('%').parse::<u16>() {
+                Ok(percent) if [100, 110, 125, 150].contains(&percent) => {
+                    Command::InterfaceSize(Some(percent))
+                }
+                _ => return Err("`size` must be auto, 100, 110, 125 or 150".into()),
+            },
+        },
         "set_language" => match text(input, "language")? {
             "en" => Command::Language { vietnamese: false },
             "vi" => Command::Language { vietnamese: true },

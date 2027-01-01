@@ -43,6 +43,11 @@ impl App {
                 self.theme = theme;
                 self.save_device(cx);
             }
+            NavAction::UiScale(scale) => {
+                self.prefs.scale = scale;
+                self.save_device(cx);
+                self.apply_ui_scale(cx);
+            }
             NavAction::Locale(locale) => {
                 self.locale = locale;
                 self.save_device(cx);
