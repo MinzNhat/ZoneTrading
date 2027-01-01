@@ -412,6 +412,9 @@ pub struct CandleChart {
     /// The chart still gliding after a flick: its speed (points a second), the last step, the frame.
     #[rust]
     coast: Option<(f64, f64, NextFrame)>,
+    /// How fast the glide slows: a mouse's is shorter than a finger's.
+    #[rust]
+    coast_friction: f64,
     /// Wheel zoom still to apply (as a log of the factor), where, and the frame it waits on.
     #[rust]
     wheel_zoom: Option<(f64, f64, f64, NextFrame)>,
