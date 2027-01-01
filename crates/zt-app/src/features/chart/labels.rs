@@ -219,8 +219,19 @@ impl CandleChart {
         if !left.is_empty() {
             second.y += label.countdown_top;
         }
-        let stacked = matches!(label.countdown_place, Side::Top | Side::Bottom);
-        let gap = if left.is_empty() { 0.0 } else { label.gap };
+        // On a phone's narrow axis the countdown goes under the price unless a place was chosen.
+        let phone = cx.current_pass_size().x < zt_ui::tokens::PHONE_WIDTH;
+        let place = match (phone, label.countdown_place_chosen) {
+            (true, false) => Side::Bottom,
+            _ => label.countdown_place,
+        };
+        let stacked = matches!(place, Side::Top | Side::Bottom);
+        // One above the other, the two lines sit closer than side by side.
+        let gap = match (left.is_empty(), stacked) {
+            (true, _) => 0.0,
+            (false, true) => (label.gap * 0.4).round(),
+            (false, false) => label.gap,
+        };
         let inner = if stacked {
             dvec2(first.x.max(second.x), first.y + gap + second.y)
         } else {
@@ -233,7 +244,7 @@ impl CandleChart {
         let mut right = plot.pos.x + plot.size.x + PRICE_AXIS - taken - label.margin;
         // Its price starts where the axis writes its prices, so both read as one column, and the
         // label is only as wide as what it says: longer prices grow it to the left.
-        let aligned = taken <= 0.0 && matches!(label.countdown_place, Side::Left);
+        let aligned = taken <= 0.0 && matches!(place, Side::Left);
         if aligned {
             let column = plot.pos.x + plot.size.x + AXIS_TEXT;
             right = right.min(column + first.x + pad_right);
@@ -250,7 +261,7 @@ impl CandleChart {
             true => at.pos.x + wide - pad_right - inner.x,
             false => start.x + (room - inner.x) * 0.5,
         };
-        let (price_at, mut left_at) = match label.countdown_place {
+        let (price_at, mut left_at) = match place {
             Side::Left => (
                 rect(from + second.x + gap, start.y, first.x, inner.y),
                 rect(from, start.y, second.x, inner.y),

@@ -344,7 +344,7 @@ script_mod! {
                                     ZtPanel {
                                         width: Fill height: 34
                                         flow: Right spacing: 4
-                                        padding: Inset{left: 5 right: 5}
+                                        padding: Inset{left: 5 right: 5 bottom: 1}
                                         align: Align{x: 0.0 y: 0.5}
                                         edges: Inset{bottom: 1}
                                         ScrollXView {
@@ -370,7 +370,7 @@ script_mod! {
                                             height: 26
                                             align: Align{x: 0.0 y: 0.5}
                                             margin: Inset{right: 2}
-                                            trigger_button +: { width: Fit height: 26 radius: 4 padding_x: 8 size: 11 variant: ButtonVariant.Outline tone: Tone.Error }
+                                            trigger_button +: { width: Fit height: 26 radius: 4 padding_x: 8 size: 11 variant: ButtonVariant.Outline tone: Tone.Error icon_end: IconName.None }
                                             content +: { width: 230 }
                                         }
                                         bottom_close_all := ZtButton{ visible: false height: 26 radius: 4 padding_x: 8 size: 11 tone: Tone.Error margin: Inset{right: 2} }

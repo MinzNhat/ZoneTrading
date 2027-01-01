@@ -1606,10 +1606,14 @@ impl NewsPage {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                let icon = if *c == NewsCategory::Breaking {
-                    Icon::Bolt
-                } else {
-                    Icon::Newspaper
+                // One picture per market, so the list reads at a glance.
+                let icon = match c {
+                    NewsCategory::All => Icon::Newspaper,
+                    NewsCategory::Breaking => Icon::Zap,
+                    NewsCategory::Crypto => Icon::Coin,
+                    NewsCategory::Macro => Icon::Activity,
+                    NewsCategory::Stocks => Icon::TrendingUp,
+                    NewsCategory::Vn => Icon::ToolFlagMark,
                 };
                 let mut item = MenuItem::new(LiveId((i + 1) as u64), icon, c.label(vi));
                 if *c == self.category {

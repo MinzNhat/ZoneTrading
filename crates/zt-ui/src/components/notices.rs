@@ -549,6 +549,9 @@ impl Widget for ZtNotices {
                 .text(cx, &text, at, 0.5, (11.0, Weight::Regular, look.muted));
             return DrawStep::done();
         }
+        // Above everything drawn before in this list: otherwise a card's ground could join an
+        // earlier draw call and the texts of a panel under it would show through.
+        self.paint.layer(cx);
         let mut y = at.pos.y;
         let list = self.list;
         for index in 0..notices.len() {

@@ -673,6 +673,9 @@ pub struct PriceLabelLook {
     pub countdown_top: f64,
     /// Where the countdown sits beside the price.
     pub countdown_place: Side,
+    /// The place was chosen in the settings, not left at its default: a phone then keeps it
+    /// instead of putting the countdown under the price.
+    pub countdown_place_chosen: bool,
     /// Least width of the label in pixels, 64 to 240.
     pub width: f64,
     /// Margin of the label in pixels.
@@ -984,6 +987,7 @@ impl Look {
                     "bottom" => Side::Bottom,
                     _ => Side::Left,
                 },
+                countdown_place_chosen: settings.resolve(&chain, Key::CountdownPlace).1.is_some(),
                 width: number(Key::PriceLabelWidth),
                 margin: number(Key::PriceLabelMargin),
                 gap: number(Key::PriceLabelGap),
