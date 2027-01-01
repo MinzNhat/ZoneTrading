@@ -51,6 +51,8 @@ pub const TIME_AXIS: f64 = 26.0;
 pub const ZONE_WIDTH: f64 = 58.0;
 /// How long a failed page of older candles waits before it is asked once more.
 const HISTORY_RETRY_SECONDS: f64 = 3.0;
+/// The shortest gap between two draws made only for live ticks (20 a second at most).
+const TICK_DRAW_GAP: f64 = 0.05;
 
 pub fn script_mod(vm: &mut ScriptVm) {
     stroke::script_mod(vm);
@@ -340,6 +342,12 @@ pub struct CandleChart {
     /// Counts the seconds until the candle closes.
     #[rust]
     clock: Timer,
+    /// A draw for live ticks that came too soon after the last draw.
+    #[rust]
+    tick_draw: Timer,
+    /// When the chart was last drawn (monotonic seconds).
+    #[rust]
+    drawn_at: f64,
     /// A new symbol or timeframe shows the default view once the width is known.
     #[rust]
     needs_reset: bool,
@@ -394,6 +402,15 @@ pub struct CandleChart {
     /// The price scale sliding to new bounds: from, to, when it began, and the frame it waits on.
     #[rust]
     glide: Option<Glide>,
+    /// A finger's pan: when it last moved and how fast (points a second), for the glide after it.
+    #[rust]
+    pan_pace: Option<(f64, f64)>,
+    /// The chart still gliding after a flick: its speed (points a second), the last step, the frame.
+    #[rust]
+    coast: Option<(f64, f64, NextFrame)>,
+    /// Wheel zoom still to apply (as a log of the factor), where, and the frame it waits on.
+    #[rust]
+    wheel_zoom: Option<(f64, f64, NextFrame)>,
     /// A trade line held near the top or bottom edge: where the pointer is, the time of the last
     /// step and the frame it waits on. The chart keeps moving that way under it.
     #[rust]
@@ -656,7 +673,21 @@ impl CandleChart {
                 let price = format!("{:.*}", digits.0, bid + digits.1);
                 cx.widget_action(self.uid, ChartAction::Crossed(id, price));
             }
+            self.redraw_for_tick(cx);
+        }
+    }
+
+    /// Live ticks can arrive a hundred times a second: the data changes at once, but the chart
+    /// is drawn for them at most every `TICK_DRAW_GAP`. Anything else still draws at once.
+    fn redraw_for_tick(&mut self, cx: &mut Cx) {
+        if !self.tick_draw.is_empty() {
+            return;
+        }
+        let since = Cx::monotonic_now() - self.drawn_at;
+        if since >= TICK_DRAW_GAP {
             self.redraw(cx);
+        } else {
+            self.tick_draw = cx.start_timeout(TICK_DRAW_GAP - since);
         }
     }
 
@@ -812,7 +843,7 @@ impl CandleChart {
             _ => return,
         }
         self.studies.forget();
-        self.redraw(cx);
+        self.redraw_for_tick(cx);
     }
 
     /// New candles at the right are followed while the newest one is on screen.
@@ -892,6 +923,7 @@ impl Widget for CandleChart {
                 self.redraw(cx);
             }
         }
+        self.handle_coast(cx, event);
         if let Some(tween) = self.view_tween.take() {
             if tween.next.is_event(event).is_some() {
                 let t = ((Cx::time_now() - tween.began) / tween.duration).clamp(0.0, 1.0);
@@ -944,6 +976,10 @@ impl Widget for CandleChart {
         for (title, warning) in self.studies.take_warnings() {
             cx.widget_action(self.uid, ChartAction::Warning(title, warning));
         }
+        if self.tick_draw.is_event(event).is_some() {
+            self.tick_draw = Timer::empty();
+            self.redraw(cx);
+        }
         if self.history_retry.is_event(event).is_some() {
             self.request_history(cx);
         }
@@ -968,6 +1004,7 @@ impl Widget for CandleChart {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         self.dpi = cx.current_dpi_factor();
         let started = Cx::monotonic_now();
+        self.drawn_at = started;
         self.flush_draw_motion(cx);
         if self.clock.is_empty() {
             self.clock = cx.start_interval(1.0);

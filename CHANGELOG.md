@@ -6,6 +6,18 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.20] - 2027-01-01
+
+### Fixed
+- The web and tablet apps no longer redraw 60 times a second while idle: a button set to the state it already had asked for a new frame, and several do that on every event. Idle web frames fall from about 57 to 1 a second and the Windows app's idle CPU from about 16% to 2%.
+- The reload button in the Windows title bar now has the shape and spacing of the window buttons beside it.
+- The symbol search footer's left padding and the Pine editor footer's right padding match their top and bottom.
+
+### Changed
+- Live ticks redraw the chart at most 20 times a second.
+- A touch flick keeps the chart gliding and slows down smoothly; the mouse wheel zooms smoothly over a few frames.
+- The corner arrow on the drawing toolbar's dropdown buttons is less rounded.
+
 ## [1.0.19] - 2027-01-01
 
 ### Added
