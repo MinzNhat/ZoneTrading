@@ -30,6 +30,8 @@ pub(in crate::app) struct PrefsDesk {
     pub(in crate::app) zone: String,
     /// The intervals the person wants on the bar, kept on this device.
     pub(in crate::app) bar: BarTimeframes,
+    /// How large the interface is drawn on this device.
+    pub(in crate::app) scale: zt_application::preferences::ui_scale::UiScale,
 }
 
 impl Default for PrefsDesk {
@@ -52,6 +54,7 @@ impl Default for PrefsDesk {
             accent: Default::default(),
             zone: String::from("UTC"),
             bar: Default::default(),
+            scale: Default::default(),
         }
     }
 }

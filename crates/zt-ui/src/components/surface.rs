@@ -19,20 +19,52 @@ script_mod! {
         corner: uniform(0.0)
         /** 1.0: only the two top corners are round (a band across the top of a card) */
         top_only: uniform(0.0)
+        // On a desktop screen at 125% (not whole device pixels per point) a box at a fractional
+        // place spread each edge over two rows of pixels: one edge crisp and thin, the next
+        // soft and thick. Its corners go to whole device pixels, and (in the pixel shader) a
+        // line is a whole number of them. Dense phone screens (2x and more) are left as they are.
+        span: varying(vec2f)
+        vertex: fn() {
+            let dpi = max(self.draw_pass.dpi_factor, 0.0001)
+            let shift = self.draw_list.view_shift
+            let from = self.rect_pos + shift
+            let to = from + self.rect_size
+            let snap = step(dpi, 1.99)
+            // The nearest pixel, as a neighbour's edge rounds the same way, but never past the
+            // clip of the view around it (that cut a button's last line off).
+            let clip_lo = ceil((self.draw_clip.xy + shift) * dpi - 0.02) / dpi
+            let clip_hi = floor((self.draw_clip.zw + shift) * dpi + 0.02) / dpi
+            let near_from = floor(from * dpi + 0.5) / dpi
+            let inside_from = max(near_from, clip_lo)
+            let inside_to = min(floor(to * dpi + 0.5) / dpi, clip_hi)
+            // A hairline (a 1 point separator) clipped to itself would be pushed out of its
+            // clip or round away to nothing: it keeps one pixel at its nearest place.
+            let least = max(step(vec2(0.001, 0.001), self.rect_size) / dpi, vec2(0.0001, 0.0001))
+            let thin = step(inside_to - inside_from, least * 0.5)
+            let from_px = mix(from, mix(inside_from, near_from, thin), snap)
+            let to_px = mix(to, mix(inside_to, near_from + least, thin), snap)
+            self.span = max(to_px - from_px, least)
+            self.vertex_pos = self.clip_and_transform_vertex(from_px - shift, self.span)
+        }
         pixel: fn() {
-            let p = self.pos * self.rect_size
-            let half = self.rect_size * 0.5
+            let size = self.span
+            let p = self.pos * size
+            let half = size * 0.5
+            let dpi = max(self.draw_pass.dpi_factor, 0.0001)
+            let snap = step(dpi, 1.99)
+            let whole = max(vec4(1.0, 1.0, 1.0, 1.0), floor(self.sides * dpi + 0.5)) / dpi
+            let sides = mix(self.sides, whole * step(vec4(0.001, 0.001, 0.001, 0.001), self.sides), snap)
             let lower = step(half.y, p.y) * self.top_only
             let r = min(self.corner, min(half.x, half.y)) * (1.0 - lower)
             let q = abs(p - half) - half + vec2(r, r)
             let d = min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0, 0.0))) - r
             let scale = self.draw_pass.dpi_factor
             let outer = clamp(0.5 - d * scale, 0.0, 1.0)
-            let round_edge = outer - clamp(0.5 - (d + self.sides.x) * scale, 0.0, 1.0)
-            let top = step(0.001, self.sides.x) * clamp(0.5 + (self.sides.x - p.y) * scale, 0.0, 1.0)
-            let right = step(0.001, self.sides.y) * clamp(0.5 + (self.sides.y - self.rect_size.x + p.x) * scale, 0.0, 1.0)
-            let bottom = step(0.001, self.sides.z) * clamp(0.5 + (self.sides.z - self.rect_size.y + p.y) * scale, 0.0, 1.0)
-            let left = step(0.001, self.sides.w) * clamp(0.5 + (self.sides.w - p.x) * scale, 0.0, 1.0)
+            let round_edge = outer - clamp(0.5 - (d + sides.x) * scale, 0.0, 1.0)
+            let top = step(0.001, sides.x) * clamp(0.5 + (sides.x - p.y) * scale, 0.0, 1.0)
+            let right = step(0.001, sides.y) * clamp(0.5 + (sides.y - size.x + p.x) * scale, 0.0, 1.0)
+            let bottom = step(0.001, sides.z) * clamp(0.5 + (sides.z - size.y + p.y) * scale, 0.0, 1.0)
+            let left = step(0.001, sides.w) * clamp(0.5 + (sides.w - p.x) * scale, 0.0, 1.0)
             let flat_edge = max(max(top, right), max(bottom, left))
             let ring = mix(flat_edge, round_edge, step(0.001, r)) * self.line.w
             let body = outer * self.face.w * (1.0 - ring)

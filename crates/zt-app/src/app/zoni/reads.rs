@@ -961,6 +961,7 @@ impl App {
             "theme": if self.theme == Theme::Light { "light" } else { "dark" },
             "accent": self.prefs.accent.map_or("default".to_string(), |one| format!("#{one:06X}")),
             "language": if self.locale == Locale::Vi { "vi" } else { "en" },
+            "interface_size": self.prefs.scale.text(),
             "workspaces": workspaces,
             "open_tabs": open_tabs,
             "open_workspace": open.name,

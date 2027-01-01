@@ -821,6 +821,8 @@ pub enum Message {
     ResetPaper,
     ColourMode,
     LanguageLabel,
+    InterfaceSize,
+    SizeAuto,
     Light,
     Dark,
     Appearance,

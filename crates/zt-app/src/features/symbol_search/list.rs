@@ -107,6 +107,13 @@ pub struct SymbolList {
     /// Scroll position when a finger went down, and whether it became a drag.
     #[rust]
     drag: Option<(f64, bool)>,
+    /// The finger's last height and when it was there, and its speed (points a second,
+    /// smoothed), for the glide after a flick.
+    #[rust]
+    pace: (f64, f64, f64),
+    /// The list still gliding after a flick: its speed, the last step, the frame it waits on.
+    #[rust]
+    glide: Option<(f64, f64, NextFrame)>,
 }
 
 impl SymbolList {
@@ -244,6 +251,19 @@ impl SymbolList {
 
 impl Widget for SymbolList {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
+        if let Some((speed, last, next)) = self.glide {
+            if next.is_event(event).is_some() {
+                // As the news list glides: the speed fades out in about a second.
+                let now = Cx::time_now();
+                let dt = (now - last).clamp(0.0, 0.05);
+                let before = self.scroll;
+                self.scroll_to(cx, before + speed * dt);
+                let speed = speed * (-dt * 3.5).exp();
+                let stuck = (self.scroll - before).abs() < 1e-6 && dt > 0.0;
+                self.glide =
+                    (speed.abs() >= 20.0 && !stuck).then(|| (speed, now, cx.new_next_frame()));
+            }
+        }
         match event.hits(cx, self.draw_area.area()) {
             Hit::FingerHoverIn(hover) | Hit::FingerHoverOver(hover) => {
                 let row = self.row_at(cx, hover.abs);
@@ -253,6 +273,8 @@ impl Widget for SymbolList {
                 self.point_at(cx, row);
             }
             Hit::FingerDown(press) if press.is_primary_hit() => {
+                self.glide = None;
+                self.pace = (press.abs.y, press.time, 0.0);
                 self.drag = Some((self.scroll, false));
                 let row = self.row_at(cx, press.abs);
                 self.point_at(cx, row);
@@ -264,10 +286,24 @@ impl Widget for SymbolList {
                         self.drag = Some((start, true));
                         self.scroll_to(cx, start + moved);
                     }
+                    // By when each move was made: a browser hands several to one frame.
+                    let (last_y, last_at, speed) = self.pace;
+                    let dt = press.time - last_at;
+                    if dt > 1e-3 {
+                        let step = (last_y - press.abs.y) / dt;
+                        self.pace = (press.abs.y, press.time, speed * 0.6 + step * 0.4);
+                    }
                 }
             }
             Hit::FingerUp(press) => {
                 let dragged = self.drag.take().is_none_or(|(_, dragged)| dragged);
+                // A flick keeps the list going, slowing down; a drag that stopped does not.
+                let (_, last_at, speed) = self.pace;
+                let still = press.time - last_at > 0.08;
+                if dragged && press.device.is_touch() && !still && speed.abs() > 120.0 {
+                    self.glide = Some((speed, Cx::time_now(), cx.new_next_frame()));
+                }
+                self.pace = (0.0, 0.0, 0.0);
                 let same = self.row_at(cx, press.abs) == Some(self.pointed);
                 if press.is_over && !press.cancelled && !dragged && same {
                     self.pick(cx);

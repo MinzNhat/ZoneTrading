@@ -797,7 +797,12 @@ impl AppMain for App {
         }
         if let Some(stored) = self.device.poll(cx, event) {
             self.restore_device(&stored);
+            self.apply_ui_scale(cx);
             self.refresh(cx);
+        }
+        // A window moved to a screen of another scale gets the chosen size for that screen.
+        if matches!(event, Event::Startup | Event::WindowGeomChange(_)) {
+            self.apply_ui_scale(cx);
         }
         if matches!(event, Event::Storage(_)) {
             self.show_progress(cx);

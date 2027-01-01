@@ -68,6 +68,7 @@ fn tools_parse_and_check_their_inputs() {
         let sample = match tool.name {
             "set_theme" => json!({"theme": "dark"}),
             "set_accent" => json!({"colour": "default"}),
+            "set_interface_size" => json!({"size": "125"}),
             "set_language" => json!({"language": "vi"}),
             "set_layout" => json!({"preset": "4"}),
             "focus_chart" => json!({"chart": 1}),

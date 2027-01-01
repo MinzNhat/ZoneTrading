@@ -67,6 +67,17 @@ impl App {
                 );
                 in_settings(ACCENT_BUTTON, ACCENT_POP, last)
             }
+            Command::InterfaceSize(percent) if navbar_seen => {
+                let button: &'static [LiveId] = match percent {
+                    None => ids!(scale_auto),
+                    Some(100) => ids!(scale_100),
+                    Some(110) => ids!(scale_110),
+                    Some(125) => ids!(scale_125),
+                    Some(_) => ids!(scale_150),
+                };
+                let last = beat(Aim::Inside(ACCENT_POP, button), Deed::DoClose(ACCENT_POP));
+                in_settings(ACCENT_BUTTON, ACCENT_POP, last)
+            }
             Command::Layout(layout) if seen(self, ids!(arrangement)) => self.beats_layout(layout),
             Command::Timeframe { timeframe, .. } if seen(self, ids!(interval_pick)) => {
                 let row = LiveId::from_str(timeframe.as_str());

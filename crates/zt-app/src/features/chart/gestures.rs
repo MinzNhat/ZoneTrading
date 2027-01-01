@@ -38,6 +38,10 @@ const MOUSE_COAST_MIN_PACE: f64 = 600.0;
 const MOUSE_COAST_FRICTION: f64 = 5.0;
 /// The moves the speed at release is worked out from, in seconds.
 const PACE_WINDOW: f64 = 0.1;
+/// The axes glide shorter and slower than the chart: a stretch grows with each step, so the
+/// chart's glide carried them much too far.
+const AXIS_COAST_FRICTION: f64 = 2.5;
+const AXIS_COAST_MAX_PACE: f64 = 1500.0;
 /// How fast the wheel zoom still to go runs out, in seconds: about 95% of a notch lands within
 /// three of these, whatever the frame rate.
 /// The browser already glides each notch over a few frames, and gliding it twice made the web
@@ -175,12 +179,14 @@ impl CandleChart {
             Part::Prices => {
                 if let Some(scale) = self.scale() {
                     self.gesture = Gesture::Prices { from: at.y, scale };
+                    self.axis_last_y = at.y;
                 }
             }
             _ => {
                 let from = (self.plot.size.x - at.x).max(1.0);
                 let spacing = self.view.spacing;
                 self.gesture = Gesture::Times { from, spacing };
+                self.axis_last_x = from;
             }
         }
     }
@@ -312,11 +318,23 @@ impl CandleChart {
             Hit::FingerHoverOut(_) => self.handle_finger_hover_out(cx),
             Hit::FingerScroll(wheel) => {
                 self.coast = None;
+                self.axis_coast = None;
+                self.time_coast = None;
                 if wheel.scroll.x.abs() > wheel.scroll.y.abs() {
                     self.view.pan(-wheel.scroll.x, self.candles.len());
                 } else {
                     // The same zoom as before, spread over a few frames instead of one jump.
                     let log = -wheel.scroll.y.clamp(-240.0, 240.0) * 0.0015;
+                    if WHEEL_ZOOM_EASE <= 0.0 {
+                        // The Web hands the notch over in glided parts, one a frame: each lands
+                        // now. Waiting for the next frame to zoom put the draw a frame later
+                        // again, so a notch drew every other frame while the app drew each.
+                        self.wheel_zoom = None;
+                        self.zoom_at(wheel.abs.x, log.exp());
+                        self.scale_easing = true;
+                        self.redraw(cx);
+                        return true;
+                    }
                     let (pending, last) = self
                         .wheel_zoom
                         .map_or((0.0, Cx::time_now()), |(left, _, last, _)| (left, last));
@@ -377,6 +395,8 @@ impl CandleChart {
     fn handle_finger_down(&mut self, cx: &mut Cx, finger: FingerDownEvent) -> bool {
         // A touch stops a glide where it is.
         self.coast = None;
+        self.axis_coast = None;
+        self.time_coast = None;
         self.pan_pace.clear();
         // The keys of the chart work again, wherever the keyboard was.
         cx.set_key_focus(self.area);
@@ -486,7 +506,7 @@ impl CandleChart {
             Gesture::Pan { last } => {
                 let moved = finger.abs - std::mem::replace(last, finger.abs);
                 self.pan(moved);
-                self.track_pace(finger.time, moved.x);
+                self.track_pace(finger.time, moved.x, moved.y);
                 // A pan brings bars in and out of view every few points: the fitted prices
                 // glide to them rather than jump, as on TradingView and phone trading apps.
                 self.scale_easing = true;
@@ -525,8 +545,11 @@ impl CandleChart {
                 true
             }
             Gesture::Prices { from, scale } => {
-                let scale = scale.stretched(*from, finger.abs.y - self.plot.pos.y);
+                let y = finger.abs.y - self.plot.pos.y;
+                let scale = scale.stretched(*from, y);
                 self.prices = Some((scale.top, scale.bottom));
+                let moved = y - std::mem::replace(&mut self.axis_last_y, y);
+                self.track_pace(finger.time, 0.0, moved);
                 cx.set_cursor(MouseCursor::NsResize);
                 true
             }
@@ -554,6 +577,8 @@ impl CandleChart {
                 let now = (self.plot.pos.x + self.plot.size.x - finger.abs.x).max(1.0);
                 let spacing = *spacing * now / *from;
                 self.view.stretch(spacing, self.candles.len());
+                let moved = now - std::mem::replace(&mut self.axis_last_x, now);
+                self.track_pace(finger.time, moved, 0.0);
                 cx.set_cursor(MouseCursor::EwResize);
                 true
             }
@@ -580,6 +605,12 @@ impl CandleChart {
         let panned = matches!(self.gesture, Gesture::Pan { .. });
         if panned {
             self.start_coast(cx, finger.time, finger.device.is_touch());
+        }
+        if matches!(self.gesture, Gesture::Prices { .. }) {
+            self.start_axis_coast(cx, finger.time, finger.device.is_touch());
+        }
+        if matches!(self.gesture, Gesture::Times { .. }) {
+            self.start_time_coast(cx, finger.time, finger.device.is_touch());
         }
         self.pan_pace.clear();
         let drew = std::mem::take(&mut self.gesture) == Gesture::Draw;
@@ -723,44 +754,89 @@ impl CandleChart {
 
     /// Keeps a finger's moves of the last moment, by when each happened. Browsers hand
     /// several moves to one frame, so the time the move was made is what counts.
-    fn track_pace(&mut self, at: f64, dx: f64) {
-        self.pan_pace.push((at, dx));
+    fn track_pace(&mut self, at: f64, dx: f64, dy: f64) {
+        self.pan_pace.push((at, dx, dy));
         let last = at;
         self.pan_pace
-            .retain(|(when, _)| last - *when <= PACE_WINDOW * 2.0);
+            .retain(|(when, _, _)| last - *when <= PACE_WINDOW * 2.0);
     }
 
-    /// How fast the finger moved over its last moves, in points a second.
-    fn pace(&self, up: f64) -> Option<f64> {
-        let &(last, _) = self.pan_pace.last()?;
+    /// How fast the finger moved over its last moves, across and down, in points a second.
+    fn pace(&self, up: f64) -> Option<(f64, f64)> {
+        let &(last, _, _) = self.pan_pace.last()?;
         if up - last >= COAST_STALE {
             return None;
         }
         let recent: Vec<_> = self
             .pan_pace
             .iter()
-            .filter(|(when, _)| last - *when <= PACE_WINDOW)
+            .filter(|(when, _, _)| last - *when <= PACE_WINDOW)
             .collect();
         let first = recent.first()?.0;
         // The first move only marks the start of the span; the distance is after it.
-        let moved: f64 = recent.iter().skip(1).map(|(_, dx)| dx).sum();
+        let across: f64 = recent.iter().skip(1).map(|(_, dx, _)| dx).sum();
+        let down: f64 = recent.iter().skip(1).map(|(_, _, dy)| dy).sum();
         let span = last - first;
-        (span >= 0.016).then(|| moved / span)
+        (span >= 0.016).then(|| (across / span, down / span))
     }
 
-    /// A finger let go while it still moved fast: the chart glides on and slows down.
-    fn start_coast(&mut self, cx: &mut Cx, up: f64, touch: bool) {
-        let Some(pace) = self.pace(up) else {
-            return;
-        };
+    /// The least speed a glide starts from and how fast it slows, for a finger or a mouse.
+    fn coast_feel(&mut self, touch: bool) -> f64 {
         let (least, friction) = match touch {
             true => (COAST_MIN_PACE, COAST_FRICTION),
             false => (MOUSE_COAST_MIN_PACE, MOUSE_COAST_FRICTION),
         };
         self.coast_friction = friction;
-        if pace.abs() >= least {
+        least
+    }
+
+    /// A finger let go while it still moved fast: the chart glides on and slows down, up and
+    /// down as well when the user set the prices (the fitted prices follow the bars).
+    fn start_coast(&mut self, cx: &mut Cx, up: f64, touch: bool) {
+        let Some((across, down)) = self.pace(up) else {
+            return;
+        };
+        let least = self.coast_feel(touch);
+        let down = if self.prices.is_some() { down } else { 0.0 };
+        if across.hypot(down) >= least {
             self.coast = Some((
-                pace.clamp(-COAST_MAX_PACE, COAST_MAX_PACE),
+                across.clamp(-COAST_MAX_PACE, COAST_MAX_PACE),
+                down.clamp(-COAST_MAX_PACE, COAST_MAX_PACE),
+                Cx::time_now(),
+                cx.new_next_frame(),
+            ));
+        }
+    }
+
+    /// The price axis let go while it still moved fast: it keeps stretching and slows down,
+    /// as the chart glides after a flick.
+    fn start_axis_coast(&mut self, cx: &mut Cx, up: f64, touch: bool) {
+        let Some((_, down)) = self.pace(up) else {
+            return;
+        };
+        let least = self.coast_feel(touch);
+        self.coast_friction *= AXIS_COAST_FRICTION;
+        if down.abs() >= least {
+            self.axis_coast = Some((
+                down.clamp(-AXIS_COAST_MAX_PACE, AXIS_COAST_MAX_PACE),
+                self.axis_last_y,
+                Cx::time_now(),
+                cx.new_next_frame(),
+            ));
+        }
+    }
+
+    /// The time axis let go while it still moved fast: it keeps stretching and slows down.
+    fn start_time_coast(&mut self, cx: &mut Cx, up: f64, touch: bool) {
+        let Some((across, _)) = self.pace(up) else {
+            return;
+        };
+        let least = self.coast_feel(touch);
+        self.coast_friction *= AXIS_COAST_FRICTION;
+        if across.abs() >= least {
+            self.time_coast = Some((
+                across.clamp(-AXIS_COAST_MAX_PACE, AXIS_COAST_MAX_PACE),
+                self.axis_last_x,
                 Cx::time_now(),
                 cx.new_next_frame(),
             ));
@@ -769,15 +845,47 @@ impl CandleChart {
 
     /// Steps a glide after a flick and the smoothed wheel zoom.
     pub(super) fn handle_coast(&mut self, cx: &mut Cx, event: &Event) {
-        if let Some((pace, last, next)) = self.coast {
+        if let Some((across, down, last, next)) = self.coast {
             if next.is_event(event).is_some() {
                 let now = Cx::time_now();
                 let dt = (now - last).clamp(0.0, 0.05);
-                self.view.pan(pace * dt, self.candles.len());
+                self.pan(Vec2d {
+                    x: across * dt,
+                    y: down * dt,
+                });
                 self.scale_easing = true;
-                let pace = pace * (-self.coast_friction * dt).exp();
-                self.coast =
-                    (pace.abs() >= COAST_STOP_PACE).then(|| (pace, now, cx.new_next_frame()));
+                let slow = (-self.coast_friction * dt).exp();
+                let (across, down) = (across * slow, down * slow);
+                self.coast = (across.hypot(down) >= COAST_STOP_PACE)
+                    .then(|| (across, down, now, cx.new_next_frame()));
+                self.redraw(cx);
+            }
+        }
+        if let Some((across, from, last, next)) = self.time_coast {
+            if next.is_event(event).is_some() {
+                let now = Cx::time_now();
+                let dt = (now - last).clamp(0.0, 0.05);
+                // As the drag did: the bars stretch by how the distance to the right edge changes.
+                let spacing = self.view.spacing * (from + across * dt).max(1.0) / from;
+                self.view.stretch(spacing, self.candles.len());
+                self.scale_easing = true;
+                let across = across * (-self.coast_friction * dt).exp();
+                self.time_coast = (across.abs() >= COAST_STOP_PACE)
+                    .then(|| (across, from, now, cx.new_next_frame()));
+                self.redraw(cx);
+            }
+        }
+        if let Some((down, from, last, next)) = self.axis_coast {
+            if next.is_event(event).is_some() {
+                let now = Cx::time_now();
+                let dt = (now - last).clamp(0.0, 0.05);
+                if let Some(scale) = self.scale() {
+                    let scale = scale.stretched(from, from + down * dt);
+                    self.prices = Some((scale.top, scale.bottom));
+                }
+                let down = down * (-self.coast_friction * dt).exp();
+                self.axis_coast = (down.abs() >= COAST_STOP_PACE && self.prices.is_some())
+                    .then(|| (down, from, now, cx.new_next_frame()));
                 self.redraw(cx);
             }
         }

@@ -408,10 +408,25 @@ pub struct CandleChart {
     glide: Option<Glide>,
     /// A finger's last moves across, by the time of each event, for the glide after it.
     #[rust]
-    pan_pace: Vec<(f64, f64)>,
-    /// The chart still gliding after a flick: its speed (points a second), the last step, the frame.
+    pan_pace: Vec<(f64, f64, f64)>,
+    /// The chart still gliding after a flick: its speed across and down (points a second; down
+    /// moves prices the user set), the last step, the frame.
     #[rust]
-    coast: Option<(f64, f64, NextFrame)>,
+    coast: Option<(f64, f64, f64, NextFrame)>,
+    /// The price axis still stretching after it was let go while moving: its speed (points a
+    /// second), the height it stretches from, the last step, the frame.
+    #[rust]
+    axis_coast: Option<(f64, f64, f64, NextFrame)>,
+    /// Where the finger last was while it stretches the price axis.
+    #[rust]
+    axis_last_y: f64,
+    /// The time axis still stretching after it was let go while moving: its speed (points a
+    /// second), the distance from the plot's right edge it stretches from, the last step, the frame.
+    #[rust]
+    time_coast: Option<(f64, f64, f64, NextFrame)>,
+    /// How far from the plot's right edge the finger last was while it stretches the time axis.
+    #[rust]
+    axis_last_x: f64,
     /// How fast the glide slows: a mouse's is shorter than a finger's.
     #[rust]
     coast_friction: f64,

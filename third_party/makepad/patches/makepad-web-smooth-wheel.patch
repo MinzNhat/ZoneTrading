@@ -1,6 +1,16 @@
---- a/platform/src/os/web/web.js
-+++ b/platform/src/os/web/web.js
-@@ -4253,14 +4253,59 @@
+--- a/platform/src/os/web/web.js	2027-01-01 22:31:34.085945500 +0700
++++ b/platform/src/os/web/web.js	2027-01-01 22:31:18.865568200 +0700
+@@ -1641,6 +1641,9 @@
+             }
+             this.gpu_timer_poll();
+             const gpu_query = this.gpu_timer_begin();
++            if (this.wheel_glide_step) {
++                this.wheel_glide_step();
++            }
+             this.to_wasm.ToWasmAnimationFrame({ time: time / 1000.0, in_a_row });
+             this.in_animation_frame = true;
+             this.do_wasm_pump();
+@@ -4262,16 +4265,73 @@
              if (e.deltaMode === 1) fac = 40
              else if (e.deltaMode === 2) fac = window.offsetHeight
  
@@ -27,7 +37,17 @@
 +            wheel.dy += e.deltaY * fac;
 +            if (!wheel.frame) {
 +                wheel.last = performance.now();
-+                wheel.frame = window.requestAnimationFrame(glide_wheel);
++                wheel.frame = 1;
++                this.FromWasmRequestAnimationFrame();
++            }
++        };
++        // Each part of a notch goes to the app at the start of its own animation frame, so that
++        // frame draws it. From an animation frame of its own the part came after the app's frame
++        // had been asked for, and the app drew every other display frame while a notch glided.
++        this.wheel_glide_step = () => {
++            if (wheel.frame) {
++                wheel.frame = 0;
++                glide_wheel();
 +            }
 +        };
 +        // Seconds in which most of a notch lands: about 95% within three of these.
@@ -46,8 +66,10 @@
 +            }
 +            wheel.dx -= sx;
 +            wheel.dy -= sy;
-+            wheel.frame = (wheel.dx !== 0 || wheel.dy !== 0)
-+                ? window.requestAnimationFrame(glide_wheel) : 0;
++            if (wheel.dx !== 0 || wheel.dy !== 0) {
++                wheel.frame = 1;
++                this.FromWasmRequestAnimationFrame();
++            }
 +            if (sx === 0 && sy === 0) return;
              this.to_wasm.ToWasmScroll({
 -                x: e.pageX,
@@ -65,5 +87,8 @@
 +                scroll_y: sy,
 +                time: now / 1000.0,
              });
-             this.do_wasm_pump();
+-            this.do_wasm_pump();
++            // The animation frame this runs in takes the part to the app with its own message.
          };
+         canvas.addEventListener('wheel', e => this.handlers.on_mouse_wheel(e))
+     }

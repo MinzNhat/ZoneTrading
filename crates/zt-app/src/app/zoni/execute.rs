@@ -30,6 +30,13 @@ impl App {
                 self.navigate(cx, NavAction::Theme(theme));
             }
             Command::Accent(colour) => self.navigate(cx, NavAction::Accent(*colour)),
+            Command::InterfaceSize(percent) => {
+                let scale = percent.map_or(
+                    zt_application::preferences::ui_scale::UiScale::Auto,
+                    zt_application::preferences::ui_scale::UiScale::Percent,
+                );
+                self.navigate(cx, NavAction::UiScale(scale));
+            }
             Command::Language { vietnamese } => {
                 let locale = if *vietnamese { Locale::Vi } else { Locale::En };
                 self.navigate(cx, NavAction::Locale(locale));

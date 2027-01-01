@@ -1,0 +1,236 @@
+diff --git a/draw/src/shader/draw_text.rs b/draw/src/shader/draw_text.rs
+index 3c24c226..bdecdd32 100644
+--- a/draw/src/shader/draw_text.rs
++++ b/draw/src/shader/draw_text.rs
+@@ -264,8 +264,17 @@ pub fn stock_text_shader(cx: &mut Cx) -> Option<DrawShaderId> {
+             let alpha_base = clamp(alpha_sum * inv_grid * inv_grid, 0.0, 1.0)
+             let darken = clamp(max(px_x, px_y) * self.stem_darken, 0.0, self.stem_darken_max)
+             let edge_weight = clamp(1.0 - abs(alpha_base * 2.0 - 1.0), 0.0, 1.0)
+-            let alpha = clamp(alpha_base + darken * edge_weight, 0.0, 1.0)
++            let stemmed = clamp(alpha_base + darken * edge_weight, 0.0, 1.0)
+             let color = self.get_color()
++            // Dark text on a light ground at a desktop scale (below 2x): grey-scale edges read
++            // soft and thin beside system text, which boosts their contrast. Raise the edges
++            // of dark ink the same way; light ink and dense phone screens keep their coverage.
++            let ink = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))
++            let dpi = max(self.draw_pass.dpi_factor, 0.0001)
++            let boost = (1.0 - smoothstep(0.35, 0.65, ink)) * step(dpi, 1.99)
++            let lifted = pow(stemmed, mix(1.0, 0.78, boost))
++            // Heavy text (crisp set) drops its faint outer fringe, which reads as blur there.
++            let alpha = mix(lifted, smoothstep(0.06, 0.94, lifted), boost * self.crisp)
+             return vec4(color.rgb * color.a * alpha, color.a * alpha)
+         }
+ 
+@@ -350,6 +359,10 @@ pub struct DrawText {
+     pending_slug_flush_generation: u64,
+     #[rust]
+     slug_flush_defer_depth: u64,
++    /// The device pixels per logical pixel and the font's x-height and cap height (ems) the
++    /// next slug glyphs are fitted to (see [`vertical_fit`]); a dpi of 0 leaves them as they are.
++    #[rust]
++    fit_zones: (f32, f32, f32),
+     #[live]
+     pub text_style: TextStyle,
+     #[live(1.0)]
+@@ -484,6 +497,17 @@ pub struct DrawText {
+     pub stem_darken: f32,
+     #[live(0.125)]
+     pub stem_darken_max: f32,
++    /// How much of the faint outer fringe of dark text on a light desktop screen is dropped,
++    /// 0 to 1: for heavy text, whose wide stems blur there; thin text needs its fringe.
++    #[live(0.0)]
++    pub crisp: f32,
++    /// Keep the fields a whole number of 16-byte groups, for the shaders built on this one.
++    #[live(0.0)]
++    pub crisp_pad1: f32,
++    #[live(0.0)]
++    pub crisp_pad2: f32,
++    #[live(0.0)]
++    pub crisp_pad3: f32,
+ }
+ 
+ /// A glyph as it draws: slug curves (outline text) or an atlas image (colour/bitmap glyphs,
+@@ -757,6 +781,7 @@ pub fn draw_prepared_glyph_abs(
+         match glyph {
+             PreparedGlyph::Slug(slug) => {
+                 let aa_pad_in_lpxs = (self.get_aa_pad_px(cx.cx) / cx.current_dpi_factor() as f32).max(0.0);
++                self.fit_zones = self.style_fit_zones(cx);
+                 self.draw_slug_glyph(origin_in_lpxs, font_size_in_lpxs, None, slug, aa_pad_in_lpxs, &mut instances.instances);
+             }
+             PreparedGlyph::Raster(raster) => self.draw_rasterized_glyph(origin_in_lpxs, font_size_in_lpxs, None, raster, &mut instances.instances),
+@@ -1909,6 +1934,17 @@ fn draw_captured_row(
+         cx.glyph_capture = Some(capture);
+     }
+ 
++    /// [`Self::fit_zones`] for glyphs that came without their font: the style's first font.
++    fn style_fit_zones(&self, cx: &mut Cx2d) -> (f32, f32, f32) {
++        let dpi = cx.current_dpi_factor() as f32;
++        let fonts = self.text_style.font_family.ensure_fonts_loaded(cx);
++        let family = fonts.borrow_mut().get_or_load_font_family(self.text_style.font_family_id());
++        match family.fonts().first() {
++            Some(font) => (dpi, font.x_height_in_ems(), font.cap_height_in_ems()),
++            None => (0.0, 0.0, 0.0),
++        }
++    }
++
+     fn resolve_glyph(&mut self, cx: &mut Cx2d, glyph: &LaidoutGlyph) -> Option<PreparedGlyph> {
+         let font_size_in_dpxs = glyph.font_size_in_lpxs * cx.current_dpi_factor() as f32;
+         let (prepared, upload_generation) = prepare_glyph(cx, glyph, font_size_in_dpxs);
+@@ -1932,6 +1968,7 @@ fn draw_glyph(
+ 
+         match self.resolve_glyph(cx, glyph) {
+             Some(PreparedGlyph::Slug(slug_glyph)) => {
++                self.fit_zones = (cx.current_dpi_factor() as f32, glyph.font.x_height_in_ems(), glyph.font.cap_height_in_ems());
+                 self.draw_slug_glyph(
+                     glyph_origin,
+                     glyph.font_size_in_lpxs,
+@@ -1961,17 +1998,22 @@ fn draw_slug_glyph(
+         aa_pad_in_lpxs: f32,
+         output: &mut RecordingBuffer,
+     ) {
++        let (dpi, x_height, cap_height) = self.fit_zones;
++        let stretch = vertical_fit(
++            glyph.origin_in_ems.y + glyph.size_in_ems.height,
++            font_size_in_lpxs * self.font_scale * dpi,
++            x_height,
++            cap_height,
++        );
++        let em_in_lpxs_y = font_size_in_lpxs * self.font_scale * stretch;
+         let bounds_in_lpxs = TextRect::new(
+             Point::new(
+                 origin_in_lpxs.x + glyph.origin_in_ems.x * font_size_in_lpxs * self.font_scale,
+-                origin_in_lpxs.y
+-                    + (-glyph.origin_in_ems.y - glyph.size_in_ems.height)
+-                        * font_size_in_lpxs
+-                        * self.font_scale,
++                origin_in_lpxs.y + (-glyph.origin_in_ems.y - glyph.size_in_ems.height) * em_in_lpxs_y,
+             ),
+             Size::new(
+                 glyph.size_in_ems.width * font_size_in_lpxs * self.font_scale,
+-                glyph.size_in_ems.height * font_size_in_lpxs * self.font_scale,
++                glyph.size_in_ems.height * em_in_lpxs_y,
+             ),
+         );
+ 
+@@ -2999,3 +3041,55 @@ fn load_font_resource(cx: &mut Cx, path: &str) {
+     }
+     cx.load_script_resource_by_path(path);
+ }
++
++/// How much taller to draw a glyph so that the top of its letters lands on a device pixel:
++/// the light vertical hinting browsers and the system give their text. Without it, at a
++/// fractional size (13.75 device pixels for 11 px text at 125%) the flat tops of lowercase
++/// letters and capitals fall half way across a pixel row, and every line of text looks soft.
++///
++/// `top_in_ems` is the glyph's top above the baseline; a glyph whose top is at the x-height or
++/// the cap height (give or take its overshoot) is stretched so that height is whole device
++/// pixels, taller letters follow the capitals, and anything else stays as it is. The baseline
++/// is already on a pixel, so the stretch pivots on it. 1.0 when the sizes are unknown.
++pub fn vertical_fit(top_in_ems: f32, em_in_dpxs: f32, x_height_in_ems: f32, cap_height_in_ems: f32) -> f32 {
++    // Overshoot of round letters ("o", "0") and the ascenders of "b", "d", "l" over the caps.
++    const NEAR: f32 = 0.045;
++    if !(em_in_dpxs > 0.0) || em_in_dpxs > 48.0 {
++        return 1.0;
++    }
++    let zone = if cap_height_in_ems > 0.0 && top_in_ems > cap_height_in_ems - NEAR {
++        cap_height_in_ems
++    } else if x_height_in_ems > 0.0 && (top_in_ems - x_height_in_ems).abs() < NEAR {
++        x_height_in_ems
++    } else {
++        return 1.0;
++    };
++    let height = zone * em_in_dpxs;
++    if height < 2.0 {
++        return 1.0;
++    }
++    // Round up from four tenths: a lowercase line squashed by most of a pixel reads worse
++    // than one a little taller.
++    let fitted = (height - 0.4).ceil().max(1.0);
++    (fitted / height).clamp(0.9, 1.12)
++}
++
++#[cfg(test)]
++mod vertical_fit_tests {
++    use super::vertical_fit;
++
++    #[test]
++    fn tops_land_on_whole_device_pixels() {
++        // Inter: x-height 0.546, cap height 0.727; 11 px text at 125%.
++        let em = 13.75;
++        let x = vertical_fit(0.546, em, 0.546, 0.727);
++        assert!(((0.546 * em * x) - 8.0).abs() < 1e-4);
++        let cap = vertical_fit(0.727, em, 0.546, 0.727);
++        assert!(((0.727 * em * cap) - 10.0).abs() < 0.01);
++        // A round letter follows its flat neighbours.
++        assert_eq!(vertical_fit(0.56, em, 0.546, 0.727), x);
++        // Punctuation and unknown sizes stay as they are.
++        assert_eq!(vertical_fit(0.3, em, 0.546, 0.727), 1.0);
++        assert_eq!(vertical_fit(0.546, em, 0.0, 0.0), 1.0);
++    }
++}
+diff --git a/libs/font_core/src/font.rs b/libs/font_core/src/font.rs
+index 24c49cf4..f8fa4961 100644
+--- a/libs/font_core/src/font.rs
++++ b/libs/font_core/src/font.rs
+@@ -44,6 +44,7 @@ pub struct Font {
+     descender_in_ems: f32,
+     line_gap_in_ems: f32,
+     cap_height_in_ems: f32,
++    x_height_in_ems: f32,
+     has_raster_image_tables: bool,
+     cached_glyph_outlines: RefCell<FxHashMap<GlyphId, Option<Rc<GlyphOutline>>>>,
+ }
+@@ -55,7 +56,7 @@ pub fn new(
+         ascender_fudge_in_ems: f32,
+         descender_fudge_in_ems: f32,
+     ) -> Self {
+-        let (units_per_em, ascender_in_ems, descender_in_ems, line_gap_in_ems, cap_height_in_ems) =
++        let (units_per_em, ascender_in_ems, descender_in_ems, line_gap_in_ems, cap_height_in_ems, x_height_in_ems) =
+             face.with_ttf_parser_face(|face| {
+                 let units_per_em = face.units_per_em() as f32;
+                 (
+@@ -64,6 +65,7 @@ pub fn new(
+                     face.descender() as f32 / units_per_em + descender_fudge_in_ems,
+                     face.line_gap() as f32 / units_per_em,
+                     cap_height_in_units(face) / units_per_em,
++                    x_height_in_units(face) / units_per_em,
+                 )
+             });
+         // These are the tables `glyph_raster_image` looks in.
+@@ -79,6 +81,7 @@ pub fn new(
+             descender_in_ems,
+             line_gap_in_ems,
+             cap_height_in_ems,
++            x_height_in_ems,
+             has_raster_image_tables,
+             cached_glyph_outlines: RefCell::new(FxHashMap::default()),
+         }
+@@ -144,6 +147,12 @@ pub fn cap_height_in_ems(&self) -> f32 {
+         self.cap_height_in_ems
+     }
+ 
++    /// Height of a flat-topped lowercase letter ("x") above the baseline, `0.0` when the face
++    /// has none (icon fonts, some CJK faces).
++    pub fn x_height_in_ems(&self) -> f32 {
++        self.x_height_in_ems
++    }
++
+     pub fn glyph_outline(&self, glyph_id: GlyphId) -> Option<GlyphOutline> {
+         self.glyph_outline_rc(glyph_id)
+             .map(|outline| (*outline).clone())
+@@ -246,6 +255,15 @@ fn eq(&self, other: &Self) -> bool {
+ /// is exactly what the metric means. Anything without either (icon fonts,
+ /// symbol fonts, some CJK faces) reports `0.0`, and callers keep their hands
+ /// off the layout rather than guessing.
++fn x_height_in_units(face: &ttf_parser::Face<'_>) -> f32 {
++    if let Some(x_height) = face.x_height().filter(|value| *value > 0) {
++        return x_height as f32;
++    }
++    face.glyph_index('x')
++        .and_then(|glyph_id| face.glyph_bounding_box(glyph_id))
++        .map_or(0.0, |bbox| bbox.y_max.max(0) as f32)
++}
++
+ fn cap_height_in_units(face: &ttf_parser::Face<'_>) -> f32 {
+     if let Some(cap_height) = face.capital_height().filter(|value| *value > 0) {
+         return cap_height as f32;
