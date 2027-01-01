@@ -8,6 +8,20 @@ use makepad_widgets::*;
 use zt_core::drawings::Cursor;
 use zt_core::layout::viewport::PriceScale;
 
+/// A glide starts only when the finger still moved this fast at release (points a second).
+const COAST_MIN_PACE: f64 = 350.0;
+/// The fastest a glide starts.
+const COAST_MAX_PACE: f64 = 6000.0;
+/// A glide ends below this speed.
+const COAST_STOP_PACE: f64 = 25.0;
+/// How fast a glide slows (per second, exponential).
+const COAST_FRICTION: f64 = 4.0;
+/// A finger that held still this long before letting go does not glide.
+const COAST_STALE: f64 = 0.08;
+/// How fast the wheel zoom still to go runs out, in seconds: about 95% of a notch lands within
+/// three of these, whatever the frame rate.
+const WHEEL_ZOOM_EASE: f64 = 0.04;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Gesture {
     #[default]
@@ -273,11 +287,16 @@ impl CandleChart {
             }
             Hit::FingerHoverOut(_) => self.handle_finger_hover_out(cx),
             Hit::FingerScroll(wheel) => {
+                self.coast = None;
                 if wheel.scroll.x.abs() > wheel.scroll.y.abs() {
                     self.view.pan(-wheel.scroll.x, self.candles.len());
                 } else {
-                    let factor = (-wheel.scroll.y.clamp(-240.0, 240.0) * 0.0015).exp();
-                    self.zoom_at(wheel.abs.x, factor);
+                    // The same zoom as before, spread over a few frames instead of one jump.
+                    let log = -wheel.scroll.y.clamp(-240.0, 240.0) * 0.0015;
+                    let (pending, last) = self
+                        .wheel_zoom
+                        .map_or((0.0, Cx::time_now()), |(left, _, last, _)| (left, last));
+                    self.wheel_zoom = Some((pending + log, wheel.abs.x, last, cx.new_next_frame()));
                 }
                 true
             }
@@ -332,6 +351,9 @@ impl CandleChart {
 
     /// Handles a primary press on the plot, news pills, axes, or indicator panes.
     fn handle_finger_down(&mut self, cx: &mut Cx, finger: FingerDownEvent) -> bool {
+        // A touch stops a glide where it is.
+        self.coast = None;
+        self.pan_pace = None;
         // The keys of the chart work again, wherever the keyboard was.
         cx.set_key_focus(self.area);
         if finger.device.is_touch() {
@@ -412,6 +434,9 @@ impl CandleChart {
             Gesture::Pan { last } => {
                 let moved = finger.abs - std::mem::replace(last, finger.abs);
                 self.pan(moved);
+                if finger.device.is_touch() {
+                    self.track_pace(moved.x);
+                }
                 if cfg!(target_os = "android") {
                     cx.set_cursor(MouseCursor::Hidden);
                 }
@@ -496,6 +521,11 @@ impl CandleChart {
                 MouseCursor::Default
             });
         }
+        let panned = matches!(self.gesture, Gesture::Pan { .. });
+        if panned && finger.device.is_touch() {
+            self.start_coast(cx);
+        }
+        self.pan_pace = None;
         let drew = std::mem::take(&mut self.gesture) == Gesture::Draw;
         if drew {
             self.release_board(
@@ -629,6 +659,67 @@ impl CandleChart {
         self.crosshair = None;
         self.gesture = Gesture::Pinch { middle, distance };
         true
+    }
+
+    /// Follows how fast a finger pans, smoothed over its last moves.
+    fn track_pace(&mut self, dx: f64) {
+        let now = Cx::time_now();
+        let pace = match self.pan_pace {
+            Some((at, pace)) if now > at => {
+                let step = dx / (now - at).max(1.0 / 240.0);
+                pace * 0.6 + step * 0.4
+            }
+            Some((_, pace)) => pace,
+            None => 0.0,
+        };
+        self.pan_pace = Some((now, pace));
+    }
+
+    /// A finger let go while it still moved fast: the chart glides on and slows down.
+    fn start_coast(&mut self, cx: &mut Cx) {
+        let Some((at, pace)) = self.pan_pace else {
+            return;
+        };
+        let fresh = Cx::time_now() - at < COAST_STALE;
+        if fresh && pace.abs() >= COAST_MIN_PACE {
+            self.coast = Some((
+                pace.clamp(-COAST_MAX_PACE, COAST_MAX_PACE),
+                Cx::time_now(),
+                cx.new_next_frame(),
+            ));
+        }
+    }
+
+    /// Steps a glide after a flick and the smoothed wheel zoom.
+    pub(super) fn handle_coast(&mut self, cx: &mut Cx, event: &Event) {
+        if let Some((pace, last, next)) = self.coast {
+            if next.is_event(event).is_some() {
+                let now = Cx::time_now();
+                let dt = (now - last).clamp(0.0, 0.05);
+                self.view.pan(pace * dt, self.candles.len());
+                let pace = pace * (-COAST_FRICTION * dt).exp();
+                self.coast =
+                    (pace.abs() >= COAST_STOP_PACE).then(|| (pace, now, cx.new_next_frame()));
+                self.redraw(cx);
+            }
+        }
+        if let Some((left, x, last, next)) = self.wheel_zoom {
+            if next.is_event(event).is_some() {
+                // By the time that passed, not by the frame: late frames take a bigger step.
+                let now = Cx::time_now();
+                let share = 1.0 - (-(now - last).max(0.0) / WHEEL_ZOOM_EASE).exp();
+                let step = if left.abs() < 0.002 {
+                    left
+                } else {
+                    left * share
+                };
+                self.zoom_at(x, step.exp());
+                self.scale_easing = true;
+                let left = left - step;
+                self.wheel_zoom = (left != 0.0).then(|| (left, x, now, cx.new_next_frame()));
+                self.redraw(cx);
+            }
+        }
     }
 
     fn zoom_at(&mut self, x: f64, factor: f64) {

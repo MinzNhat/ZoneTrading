@@ -27,7 +27,7 @@ const OWN_WINDOW: bool = cfg!(target_os = "windows");
 /// stay at any width.
 const PHONE_PARTS: [(&[LiveId], f64); 10] = [
     (ids!(tour), 31.0),
-    (ids!(reload), 32.0),
+    (ids!(reload), NARROW_WINDOW_BUTTON),
     (ids!(brand), 32.0),
     // The symbol search outlasts the tab row: without it a phone cannot change symbol.
     (ids!(tabs), 34.0),
@@ -368,10 +368,10 @@ mod dsl {
                 window_tools := ZtPanel{
                     width: Fit height: Fill
                     flow: Right
-                    padding: Inset{left: 6}
                     align: Align{x: 0.0 y: 0.5}
                     edges: Inset{left: 1}
-                    reload := Tool{ icon: IconName.Reload tone: Tone.Foreground justify: 0.38 margin: Inset{right: 4} }
+                    // Shaped like the window buttons beside it.
+                    reload := WindowButton{ icon: IconName.Reload }
                     minimize := WindowButton{ icon: IconName.Minimize }
                     maximize := WindowButton{ icon: IconName.Maximize }
                     close := WindowButton{ icon: IconName.Close variant: ButtonVariant.Close }
@@ -615,7 +615,7 @@ impl Navbar {
         } else {
             WINDOW_BUTTON
         };
-        for id in [ids!(minimize), ids!(maximize), ids!(close)] {
+        for id in [ids!(reload), ids!(minimize), ids!(maximize), ids!(close)] {
             self.view
                 .zt_button(cx, id)
                 .update(cx, |shown| shown.set_width(button));

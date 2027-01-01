@@ -177,6 +177,51 @@ impl ZtButton {
         }
     }
 
+    /// Everything that shows on screen, to tell whether a change needs a draw: a button set to
+    /// what it already shows (often, as screens refresh) asks for no frame.
+    fn appearance(&self) -> String {
+        format!(
+            "{:?}",
+            (
+                (
+                    self.text.as_ref(),
+                    &self.hint,
+                    &self.tooltip,
+                    self.icon,
+                    self.icon_end
+                ),
+                (self.spread, self.variant, self.tone, self.size, self.weight),
+                (
+                    self.icon_size,
+                    self.icon_end_size,
+                    self.icon_stroke,
+                    self.radius
+                ),
+                (
+                    self.padding_x,
+                    self.gap,
+                    self.justify,
+                    self.disc,
+                    self.touch_margin
+                ),
+                (
+                    self.active,
+                    self.enabled,
+                    self.visible,
+                    self.swatch,
+                    self.tint
+                ),
+                (
+                    self.hover,
+                    self.down,
+                    self.focus_ring,
+                    self.walk,
+                    self.layout
+                ),
+            )
+        )
+    }
+
     /// What another button like this one is made from.
     pub fn like(&self) -> ScriptObjectRef {
         self.source.clone()
@@ -442,11 +487,14 @@ impl ZtButtonRef {
         self.action(actions) == Some(true)
     }
 
-    /// Changes the button and redraws it.
+    /// Changes the button, and redraws it when that changed what it shows.
     pub fn update(&self, cx: &mut Cx, change: impl FnOnce(&mut ZtButton)) {
         if let Some(mut button) = self.borrow_mut() {
+            let before = button.appearance();
             change(&mut button);
-            button.redraw(cx);
+            if button.appearance() != before {
+                button.redraw(cx);
+            }
         }
     }
 

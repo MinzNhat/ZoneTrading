@@ -127,7 +127,7 @@ mod dsl {
                     ZtPanel{
                         width: Fill height: 31
                         flow: Right spacing: 6
-                        padding: Inset{left: 12 right: 12}
+                        padding: Inset{left: 6 right: 12}
                         align: Align{x: 0.0 y: 0.5}
                         edges: Inset{top: 1}
                         Key{ ZtLabel{ text: "↑ ↓" size: 10 tone: Tone.Muted } }

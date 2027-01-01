@@ -171,7 +171,7 @@ mod dsl {
                     ZtPanel{
                         width: Fill height: 45
                         flow: Right spacing: 8
-                        padding: Inset{bottom: 0.4 left: 14 right: 10}
+                        padding: Inset{bottom: 0.4 left: 14 right: 7}
                         align: Align{x: 0.0 y: 0.5}
                         edges: Inset{top: 1}
                         caret := ZtLabel{ width: Fit tone: Tone.Muted }
