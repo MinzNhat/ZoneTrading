@@ -34,7 +34,13 @@ const COAST_FRICTION: f64 = 4.0;
 const COAST_STALE: f64 = 0.08;
 /// How fast the wheel zoom still to go runs out, in seconds: about 95% of a notch lands within
 /// three of these, whatever the frame rate.
-const WHEEL_ZOOM_EASE: f64 = 0.04;
+/// The browser already glides each notch over a few frames, and gliding it twice made the web
+/// zoom lurch: there each part lands in the next frame whole.
+const WHEEL_ZOOM_EASE: f64 = if cfg!(target_arch = "wasm32") {
+    0.0
+} else {
+    0.04
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Gesture {
@@ -753,7 +759,11 @@ impl CandleChart {
             if next.is_event(event).is_some() {
                 // By the time that passed, not by the frame: late frames take a bigger step.
                 let now = Cx::time_now();
-                let share = 1.0 - (-(now - last).max(0.0) / WHEEL_ZOOM_EASE).exp();
+                let share = if WHEEL_ZOOM_EASE > 0.0 {
+                    1.0 - (-(now - last).max(0.0) / WHEEL_ZOOM_EASE).exp()
+                } else {
+                    1.0
+                };
                 let step = if left.abs() < 0.002 {
                     left
                 } else {

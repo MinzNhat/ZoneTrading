@@ -998,7 +998,7 @@ impl Widget for DrawingRail {
         self.paint.layer(cx);
         for place in groups {
             // An arrow toward the corner, as the old toolbar has.
-            let corner = place.pos + place.size - dvec2(9.0, 9.0);
+            let corner = place.pos + place.size - dvec2(7.5, 7.5);
             let mark = Rect {
                 pos: corner,
                 size: dvec2(7.0, 7.0),

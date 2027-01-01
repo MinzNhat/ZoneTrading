@@ -1284,8 +1284,9 @@ impl NewsPage {
         let next_split = width < SPLIT_WIDTH;
         if next_narrow != self.narrow {
             self.narrow = next_narrow;
+            // A field is not a plain view: it is looked up as a widget to be hidden at all.
             self.view
-                .view(cx, ids!(search_wide))
+                .widget(cx, ids!(search_wide))
                 .set_visible(cx, !next_narrow);
             self.view
                 .view(cx, ids!(stats_wide))

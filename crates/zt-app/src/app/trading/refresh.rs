@@ -81,13 +81,6 @@ impl App {
         self.ui
             .widget(cx, ids!(trade_backdrop))
             .set_visible(cx, open && narrow);
-        for id in [
-            ids!(trade_spacer),
-            ids!(quick_top_spacer),
-            ids!(quick_bottom_spacer),
-        ] {
-            self.ui.widget(cx, id).set_visible(cx, open && !narrow);
-        }
         let gap = self.ui.widget(cx, ids!(trade_bottom_gap));
         gap.set_visible(cx, open && !narrow);
         if open && !narrow {

@@ -6,6 +6,18 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.23] - 2027-01-01
+
+### Fixed
+- Web: the chart's `+` pointer is sharp on high-density screens: the browser gets the same picture at two pixels per point as well (an image set), with a plain picture as the fallback.
+- Web: drawings under the mouse trail it less: the WebGL canvas asks for low-latency presentation where the browser offers it (new SDK patch `makepad-web-low-latency-canvas.patch`).
+- Web: the wheel zoom no longer lurches: the browser already glides each notch, so the chart applies each part whole instead of gliding it a second time. The Windows app keeps its own glide.
+- Fibonacci extension: while the second point is being placed only the trend line shows; the levels and their prices wait for the third point.
+- Footprint window view: on a small chart or a phone the net delta row sits at the bottom of the table again instead of far below it.
+- News on a phone: the wide search field is hidden in the narrow layout, as it was meant to be, leaving the row to the menus and buttons.
+- Drawing toolbar: the small arrow on buttons that open a list sits closer to the corner.
+- The right panel slides in and out and the charts give way to it smoothly, as they do for the bottom panel.
+
 ## [1.0.22] - 2027-01-01
 
 ### Fixed

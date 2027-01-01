@@ -789,7 +789,7 @@ impl CandleChart {
         );
 
         let body_top = y + header_h;
-        let body_h = WINDOW_ROWS as f64 * row_h;
+        let body_h = win_rows as f64 * row_h;
         let foot_top = body_top + body_h;
         let ctx = WindowOverlayCtx {
             x,
