@@ -300,7 +300,10 @@ mod win {
                     if !ptr.is_null() {
                         let shared = &*ptr;
                         let (open_text, quit_text) = {
-                            let guard = shared.labels.lock().unwrap();
+                            let guard = shared
+                                .labels
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             (guard.open.clone(), guard.quit.clone())
                         };
                         let menu = CreatePopupMenu();
@@ -349,7 +352,12 @@ mod win {
             WM_UPDATE_LABELS => {
                 if !ptr.is_null() {
                     let shared = &*ptr;
-                    let tip = shared.labels.lock().unwrap().tip.clone();
+                    let tip = shared
+                        .labels
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .tip
+                        .clone();
                     let mut data = notify_data(hwnd, load_app_icon(), &tip);
                     Shell_NotifyIconW(NIM_MODIFY, &mut data);
                 }
@@ -503,7 +511,12 @@ mod win {
             let raw = Arc::into_raw(Arc::clone(&shared)) as isize;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw);
             shared.tray_hwnd.store(hwnd as usize, Ordering::Relaxed);
-            let tip = shared.labels.lock().unwrap().tip.clone();
+            let tip = shared
+                .labels
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .tip
+                .clone();
             let mut data = notify_data(hwnd, load_app_icon(), &tip);
             Shell_NotifyIconW(NIM_ADD, &mut data);
             let mut msg: Msg = std::mem::zeroed();

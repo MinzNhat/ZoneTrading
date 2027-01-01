@@ -6,6 +6,12 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Fixed
+- Pine on the Windows app: a script that trips an internal error stops alone and shows a problem, instead of stopping the background thread that runs every script. If that thread is ever gone, the chart notices and starts a new one, where Pine indicators used to stay frozen until the app was reopened.
+- Admin tray: reading its labels no longer fails when another thread stopped while it held them.
+
 ## [1.0.24] - 2027-01-01
 
 ### Fixed
