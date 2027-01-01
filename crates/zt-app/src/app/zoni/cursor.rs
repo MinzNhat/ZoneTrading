@@ -807,6 +807,11 @@ impl App {
         if let Some(out) = outcome {
             self.conclude_draw(cx, &mut motion, out);
             if let Some(run) = self.zoni.ai_run.as_mut() {
+                // The single cursor picks up where the drawing cursor stopped, not where the
+                // step began, so it flies on from there instead of jumping.
+                run.from = motion.lead_pos();
+                run.to = run.from;
+                run.started = None;
                 if !run.steps.is_empty() {
                     run.tidying = false;
                     self.aim_ai(cx);

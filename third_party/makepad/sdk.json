@@ -32,6 +32,7 @@
     "makepad-web-a11y-clipboard.patch",
     "makepad-web-file-picker-cancel.patch",
     "makepad-android-socket-concurrency.patch",
-    "makepad-android-wrapper-workspace.patch"
+    "makepad-android-wrapper-workspace.patch",
+    "makepad-web-smooth-wheel.patch"
   ]
 }

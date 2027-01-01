@@ -364,19 +364,36 @@ impl App {
                 // fetch them first when the chart has plans and they are not at hand.
                 let place = self.command_place(cx, &command);
                 if let Some(entry) = self.chart_entry(place) {
-                    let mut plans = false;
+                    // The earliest plan start: cached one-minute candles must reach back to it.
+                    let mut earliest = None::<i64>;
                     self.with_pane(cx, place, |cx, pane| {
-                        plans = pane.board_drawings(cx).iter().any(is_position_plan);
+                        earliest = pane
+                            .board_drawings(cx)
+                            .iter()
+                            .filter(|one| is_position_plan(one))
+                            .filter_map(|one| one.number("time").map(|at| at as i64))
+                            .min();
                     });
                     let fine = status_timeframe();
                     let coarse = entry.timeframe.seconds() > fine.seconds();
                     let data_now = market_clock();
-                    if plans
-                        && coarse
-                        && self
-                            .lookup_cached_candles(cx, &entry.symbol, fine, now, data_now)
-                            .is_none()
-                    {
+                    // A few cached bars (an earlier get_candles with a small count) are not
+                    // enough: fetch again unless they reach the earliest plan or are all we get.
+                    let short = |bars: &[Candle]| {
+                        bars.len() < STATUS_CANDLES
+                            && earliest.is_some_and(|start| {
+                                bars.first().is_none_or(|bar| bar.time.value() > start)
+                            })
+                    };
+                    let cached = self.lookup_cached_candles(cx, &entry.symbol, fine, now, data_now);
+                    let missing = cached.as_deref().is_none_or(short);
+                    let asked = self
+                        .zoni
+                        .assistant
+                        .pending_reads
+                        .iter()
+                        .any(|one| one.id == id);
+                    if earliest.is_some() && coarse && missing && !asked {
                         if self
                             .zoni
                             .assistant
@@ -1032,8 +1049,8 @@ fn status_timeframe() -> Timeframe {
     Timeframe::parse("1m").expect("1m is a timeframe")
 }
 
-/// One-minute candles fetched to judge plans: a day of them.
-const STATUS_CANDLES: usize = 1500;
+/// One-minute candles fetched to judge plans: the most one request returns (about 8 hours).
+const STATUS_CANDLES: usize = 500;
 
 /// Saved plans are `position` with a `side`; the tool names are accepted as well.
 fn is_position_plan(drawing: &zt_core::drawings::Drawing) -> bool {
@@ -1058,6 +1075,21 @@ fn position_status(
         Some(fine) if fine.first().is_some_and(|bar| bar.time.value() <= start) => (fine, "1m"),
         _ => (candles, "chart"),
     };
+    // Judged on the chart's own bars, a hit's time is only as exact as one of them.
+    let note = (timeframe == "chart").then(|| {
+        let reach = fine
+            .and_then(|bars| bars.first())
+            .map(|bar| bar.time.value());
+        match reach {
+            Some(at) => format!(
+                "One-minute candles only reach back to {at}, after this plan's start, so it was \
+                 judged on the chart's timeframe: the hit time may be off by up to one chart bar."
+            ),
+            None => "No one-minute candles were available, so this plan was judged on the \
+                     chart's timeframe: the hit time may be off by up to one chart bar."
+                .into(),
+        }
+    });
     let done = zt_core::drawings::position_progress(drawing, bars);
     let state = match (done.filled, done.exit) {
         (false, _) => "pending",
@@ -1070,6 +1102,7 @@ fn position_status(
         "last_price": done.last.map(|(price, _)| price),
         "last_time": done.last.map(|(_, at)| at as i64),
         "judged_on": timeframe,
+        "note": note,
     }))
 }
 

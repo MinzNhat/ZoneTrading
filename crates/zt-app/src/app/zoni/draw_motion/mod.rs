@@ -343,6 +343,11 @@ pub struct DrawInput<'a> {
 }
 
 impl DrawMotion {
+    /// Where Zoni's lead cursor is now: its single cursor carries on from here afterwards.
+    pub(in crate::app) fn lead_pos(&self) -> DVec2 {
+        self.lead_pos
+    }
+
     /// Builds a `DrawMotion` from validated `Command::Draw` items.
     pub fn new(input: DrawInput<'_>) -> Result<Self, String> {
         let DrawInput {
