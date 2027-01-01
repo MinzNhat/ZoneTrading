@@ -34,7 +34,6 @@
     "makepad-android-socket-concurrency.patch",
     "makepad-android-wrapper-workspace.patch",
     "makepad-web-smooth-wheel.patch",
-    "makepad-web-system-crosshair.patch",
-    "makepad-web-low-latency-canvas.patch"
+    "makepad-web-system-crosshair.patch"
   ]
 }
