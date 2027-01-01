@@ -3,7 +3,7 @@
 use super::{Board, Placing};
 use crate::drawings::{
     build,
-    geometry::{Pt, Zone},
+    geometry::Zone,
     plane::{Anchor, Plane},
     shape::{Looks, Measure, Shape},
     templates,
@@ -84,23 +84,10 @@ impl Board {
         let drawing = match &self.placing {
             Some(placing) => self.build(placing, &placing.preview(), plane),
             None => {
-                if let (Some(tool), Some(anchor)) = (self.tool, self.hover_anchor.clone()) {
-                    // Before the first point only a knob shows where it would go: a whole
-                    // tool squeezed under the pointer looks broken.
-                    let style = templates::default_for(&self.styles, tool);
-                    let one = build::new(
-                        tool,
-                        "hover-preview",
-                        std::slice::from_ref(&anchor),
-                        plane,
-                        style.as_ref(),
-                    );
-                    let x = plane.place_of(&anchor, None)?;
-                    let at = Pt {
-                        x,
-                        y: plane.y_of(anchor.price),
-                    };
-                    return Some(Shape::point("hover-preview", at, one.ink()));
+                if self.tool.is_some() {
+                    // Before the first point nothing is drawn under the pointer: the crosshair
+                    // (and the loupe on small screens) already shows where it would go.
+                    return None;
                 } else {
                     self.measured.clone()?
                 }

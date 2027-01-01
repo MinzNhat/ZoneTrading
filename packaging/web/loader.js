@@ -65,8 +65,21 @@
     : ['ZoneTrading could not be loaded. Check your connection.', 'Try again', 'Loading'];
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Opened from the landing page's launch, which ends on a dark candle filling the screen: the
+  // page stays that plain dark until the chart shows, with no second loading picture.
+  const launched = (() => {
+    try {
+      const value = sessionStorage.getItem('zt-launched');
+      sessionStorage.removeItem('zt-launched');
+      return value === '1';
+    } catch {
+      return false;
+    }
+  })();
+
   const root = document.createElement('div');
   root.id = 'zt-loader';
+  if (launched) root.dataset.plain = 'true';
   root.setAttribute('role', 'progressbar');
   root.setAttribute('aria-label', texts[2]);
   const canvas = root.appendChild(document.createElement('canvas'));
@@ -145,6 +158,7 @@
   };
 
   const paint = () => {
+    if (launched) return;
     context.clearRect(0, 0, width, height);
     if (ground) context.drawImage(ground, 0, 0, width, height);
     context.save();

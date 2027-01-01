@@ -345,6 +345,10 @@ pub struct CandleChart {
     /// A draw for live ticks that came too soon after the last draw.
     #[rust]
     tick_draw: Timer,
+    /// A finger held on the plot: the timer that turns it into the crosshair, and where it
+    /// went down. A browser reports no long press, so the chart times it itself.
+    #[rust]
+    hold: Option<(Timer, DVec2)>,
     /// When the chart was last drawn (monotonic seconds).
     #[rust]
     drawn_at: f64,
@@ -984,6 +988,12 @@ impl Widget for CandleChart {
         }
         for (title, warning) in self.studies.take_warnings() {
             cx.widget_action(self.uid, ChartAction::Warning(title, warning));
+        }
+        if let Some((timer, at)) = self.hold {
+            if timer.is_event(event).is_some() {
+                self.hold = None;
+                self.begin_touch_crosshair(cx, at);
+            }
         }
         if self.tick_draw.is_event(event).is_some() {
             self.tick_draw = Timer::empty();

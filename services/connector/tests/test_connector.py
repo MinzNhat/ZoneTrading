@@ -90,6 +90,32 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"not_relayed", body2)
         self.assertEqual(core.calls, [("GET", "mt5/state")])
 
+    async def test_slow_tick_history_never_holds_prices_or_reads_back(self) -> None:
+        import asyncio
+
+        release = asyncio.Event()
+
+        class _SlowFootprints:
+            async def ask(self, _method: str, path: str, *_rest: Any) -> tuple[int, bytes]:
+                if path.startswith("mt5/footprint/"):
+                    await release.wait()
+                return 200, b'{"ok":true}'
+
+        agent = Agent("https://chart.example.com", "tok", _SlowFootprints(), lambda *_: None)
+        stuck = [
+            asyncio.create_task(agent._ask("GET", f"mt5/footprint/XAUUSD{n}", [], b""))
+            for n in range(8)
+        ]
+        await asyncio.sleep(0)
+        # Prices pushed to the apps and ordinary chart reads still answer at once.
+        price = await asyncio.wait_for(
+            agent._ask("GET", "market/tick/XAUUSD", [], b"", push=True), 1
+        )
+        candles = await asyncio.wait_for(agent._ask("GET", "market/candles/XAUUSD", [], b""), 1)
+        self.assertEqual((price[0], candles[0]), (200, 200))
+        release.set()
+        await asyncio.gather(*stuck)
+
     async def test_oversized_answer_returns_413(self) -> None:
         class _HugeCore:
             async def ask(self, *_args: Any) -> tuple[int, bytes]:

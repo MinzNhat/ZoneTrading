@@ -1,0 +1,57 @@
+--- a/platform/src/os/web/from_wasm.rs
++++ b/platform/src/os/web/from_wasm.rs
+@@ -59,11 +59,32 @@
+ #[derive(FromWasm)]
+ pub struct FromWasmSetMouseCursor {
+     pub web_cursor: u32,
++    /// The CSS cursor the app chose for `Crosshair`, or empty for the default cross.
++    pub css: String,
++}
++
++thread_local! {
++    static CROSSHAIR_CSS: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
++}
++
++/// The CSS `cursor` value shown for `MouseCursor::Crosshair` from the next cursor change on,
++/// so an app can draw its own pointer with the system cursor, which never trails the mouse.
++pub fn set_crosshair_css(css: &str) {
++    CROSSHAIR_CSS.with(|one| {
++        if *one.borrow() != css {
++            *one.borrow_mut() = css.to_string();
++        }
++    });
+ }
+ 
+ impl FromWasmSetMouseCursor {
+     pub fn new(cursor: MouseCursor) -> Self {
++        let css = match cursor {
++            MouseCursor::Crosshair => CROSSHAIR_CSS.with(|one| one.borrow().clone()),
++            _ => String::new(),
++        };
+         Self {
++            css,
+             web_cursor: match cursor {
+                 MouseCursor::Hidden => 0,
+                 MouseCursor::Default => 1,
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -1857,7 +1857,7 @@
+ 
+     FromWasmSetMouseCursor(args) {
+         //console.log(args);
+-        document.body.style.cursor = web_cursor_map[args.web_cursor] || 'default'
++        document.body.style.cursor = (args.web_cursor === 2 && args.css) ? args.css : (web_cursor_map[args.web_cursor] || 'default')
+     }
+ 
+     FromWasmGpuInventory(args) {
+@@ -4714,7 +4714,9 @@
+ let web_cursor_map = [
+     "none", //Hidden=>0
+     "default", //Default=>1,
+-    "crosshair", //CrossHair=>2,
++    // A thin plus drawn by the system cursor, so it never trails the mouse the way a
++    // pointer painted into the canvas a frame or two later does.
++    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15'%3E%3Cpath d='M7.5 0v15M0 7.5h15' stroke='%23000' stroke-opacity='.55' stroke-width='3'/%3E%3Cpath d='M7.5 1v13M1 7.5h13' stroke='%23fff'/%3E%3C/svg%3E\") 7 7, crosshair", //CrossHair=>2,
+     "pointer", //Hand=>3,
+     "default", //Arrow=>4,
+     "move", //Move=>5,
