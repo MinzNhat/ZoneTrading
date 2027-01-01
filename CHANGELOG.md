@@ -6,6 +6,11 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Long menus (indicators, drawing tools, templates and the other lists of menus) draw only the rows on screen, so a long one opens and scrolls without drawing the rest, and on a touch screen a flick glides on and slows down, as the watchlist and settings lists already did.
+- The watchlist works its symbols out again only when the list, the search, the market, the favourites or the recent symbols change, not on every price tick, and looks each symbol up at once instead of walking the whole list.
+- Whether the news is wanted is read from its one setting on each price tick, not from a whole chart look.
+
 ## [1.1.2027] - 2027-01-01
 
 ### Fixed
