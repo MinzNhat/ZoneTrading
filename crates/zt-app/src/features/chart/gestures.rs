@@ -40,8 +40,8 @@ const MOUSE_COAST_FRICTION: f64 = 5.0;
 const PACE_WINDOW: f64 = 0.1;
 /// The axes glide shorter and slower than the chart: a stretch grows with each step, so the
 /// chart's glide carried them much too far.
-const AXIS_COAST_FRICTION: f64 = 2.5;
-const AXIS_COAST_MAX_PACE: f64 = 1500.0;
+const AXIS_COAST_FRICTION: f64 = 1.8;
+const AXIS_COAST_MAX_PACE: f64 = 2200.0;
 /// How fast the wheel zoom still to go runs out, in seconds: about 95% of a notch lands within
 /// three of these, whatever the frame rate.
 /// The browser already glides each notch over a few frames, and gliding it twice made the web

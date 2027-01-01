@@ -95,6 +95,8 @@ impl DrawIcon {
         let look = match (scale < 1.99, ink < 0.5) {
             (false, _) => Look::Phone,
             (true, false) => Look::Desktop,
+            // Its pointed slanted lines meet in dense tips: heavier, it read bolder than the rest.
+            (true, true) if icon == Icon::Agent => Look::Desktop,
             (true, true) => Look::DesktopHeavy,
         };
         let (texture, x, y) = place_of(cx, icon, pixels, stroke, look);

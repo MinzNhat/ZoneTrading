@@ -36,6 +36,7 @@
     "makepad-web-smooth-wheel.patch",
     "makepad-web-system-crosshair.patch",
     "makepad-text-vertical-fit.patch",
-    "makepad-web-maxdpr-query.patch"
+    "makepad-web-maxdpr-query.patch",
+    "makepad-web-input-in-frame.patch"
   ]
 }

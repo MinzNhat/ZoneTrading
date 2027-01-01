@@ -1,0 +1,107 @@
+--- a/platform/src/os/web/web.js
++++ b/platform/src/os/web/web.js
+@@ -1639,6 +1639,10 @@
+             if (this.pending_webgl_shader_count > 0 && this.poll_pending_webgl_shaders() != 0) {
+                 this.to_wasm.ToWasmRedrawAll();
+             }
++            // The moves since the last frame, for this frame to draw.
++            if (this.flush_moves) {
++                this.flush_moves();
++            }
+             // The signals that waited for this frame (deliver_signals),
+             // before it: what finished is there for its draw.
+             const flags = this.exports.wasm_check_signal();
+@@ -4111,6 +4115,30 @@
+                 modifiers: pack_key_modifier(e)
+             }
+         }
++        // Moves of the mouse and fingers reach the app at the start of the next animation
++        // frame, so that frame draws them. Handed over as they came, a move that landed after
++        // the frame had drawn was drawn a frame later, and a fast drag drew every other frame.
++        // Presses and releases still go at once, after the moves before them.
++        var moves = [];
++        const queue_move = send => {
++            if (this.webgl_context_lost || this.xr !== undefined) {
++                // No animation frames come now: as before.
++                send();
++                this.do_wasm_pump();
++                return;
++            }
++            moves.push(send);
++            if (moves.length === 1) {
++                this.FromWasmRequestAnimationFrame();
++            }
++        };
++        this.flush_moves = () => {
++            const queued = moves;
++            moves = [];
++            for (const send of queued) {
++                send();
++            }
++        };
+         //let current_mouse_down = null;
+         this.handlers.on_mouse_down = e => {
+             this.resume_audio_from_gesture();
+@@ -4118,6 +4146,7 @@
+             this.focus_keyboard_input();
+             //if (current_mouse_down === null || current_mouse_down === e.button){
+             //    current_mouse_down = e.button;
++            this.flush_moves();
+             this.to_wasm.ToWasmMouseDown({ mouse: mouse_to_wasm_wmouse(e) });
+             this.do_wasm_pump();
+             // The gesture can synchronously cause the app to open its first
+@@ -4131,6 +4160,7 @@
+             e.preventDefault();
+             //if (current_mouse_down == e.button){
+             //    current_mouse_down = null;
++            this.flush_moves();
+             this.to_wasm.ToWasmMouseUp({ mouse: mouse_to_wasm_wmouse(e) });
+             this.do_wasm_pump();
+             //}
+@@ -4139,11 +4169,12 @@
+         this.handlers.on_mouse_move = e => {
+             document.body.scrollTop = 0;
+             document.body.scrollLeft = 0;
+-            this.to_wasm.ToWasmMouseMove({ was_out: false, mouse: mouse_to_wasm_wmouse(e) });
+-            this.do_wasm_pump();
++            const mouse = mouse_to_wasm_wmouse(e);
++            queue_move(() => this.to_wasm.ToWasmMouseMove({ was_out: false, mouse }));
+         }
+ 
+         this.handlers.on_mouse_out = e => {
++            this.flush_moves();
+             this.to_wasm.ToWasmMouseMove({ was_out: true, mouse: mouse_to_wasm_wmouse(e) });
+             this.do_wasm_pump();
+         }
+@@ -4204,6 +4235,7 @@
+         this.handlers.on_touchstart = e => {
+             this.resume_audio_from_gesture();
+             e.preventDefault()
++            this.flush_moves();
+             this.to_wasm.ToWasmTouchUpdate({
+                 time: e.timeStamp / 1000.0,
+                 modifiers: pack_key_modifier(e),
+@@ -4216,12 +4248,12 @@
+ 
+         this.handlers.on_touchmove = e => {
+             e.preventDefault();
+-            this.to_wasm.ToWasmTouchUpdate({
++            const update = {
+                 time: e.timeStamp / 1000.0,
+                 modifiers: pack_key_modifier(e),
+                 touches: touches_to_wasm_wtouches(e, 2)
+-            });
+-            this.do_wasm_pump();
++            };
++            queue_move(() => this.to_wasm.ToWasmTouchUpdate(update));
+             return false
+         }
+ 
+@@ -4229,6 +4261,7 @@
+             // WebKit lets audio start in a touchend, not in a touchstart.
+             this.resume_audio_from_gesture();
+             e.preventDefault();
++            this.flush_moves();
+             this.to_wasm.ToWasmTouchUpdate({
+                 time: e.timeStamp / 1000.0,
+                 modifiers: pack_key_modifier(e),
