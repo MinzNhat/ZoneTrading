@@ -106,6 +106,10 @@ impl Widget for ZtSlideTabs {
         scope: &mut Scope<'_, '_>,
         walk: Walk,
     ) -> DrawStep {
+        // The row draws in a turtle of its own, the ground first: a parent that aligns the row
+        // moves the ground with the buttons. Places are kept from this turtle's corner.
+        cx.begin_turtle(walk, Layout::flow_overlay());
+        let origin = cx.turtle().inner_rect().pos;
         let found = self.laid;
         let now = Cx::time_now();
         match found {
@@ -138,12 +142,35 @@ impl Widget for ZtSlideTabs {
             self.draw_pill.color = vec(Theme::current(cx).palette().accent_tint);
             self.draw_pill.border = 0.0;
             self.draw_pill.radius = self.radius as f32;
-            self.draw_pill.draw_abs(cx, at);
+            self.draw_pill.draw_abs(
+                cx,
+                Rect {
+                    pos: origin + at.pos,
+                    size: at.size,
+                },
+            );
         }
-        let step = self.view.draw_walk(cx, scope, walk);
-        // The ground follows the buttons' places of the last frame: look again when they
-        // moved (a resize, the first layout, a label that changed) or while it slides.
-        let after = self.chosen_tab(cx);
+        let inner = |size: Size| match size {
+            Size::Fit { .. } => Size::fit(),
+            _ => Size::fill(),
+        };
+        let inner_walk = Walk {
+            width: inner(walk.width),
+            height: inner(walk.height),
+            ..Walk::default()
+        };
+        self.view.draw_walk_all(cx, scope, inner_walk);
+        // Read now, before any parent moves the row, so the places match `origin`.
+        let after = self.chosen_tab(cx).map(|(index, place)| {
+            (
+                index,
+                Rect {
+                    pos: place.pos - origin,
+                    size: place.size,
+                },
+            )
+        });
+        cx.end_turtle();
         self.laid = after;
         let moved = match (found, after) {
             (Some((_, before)), Some((_, place))) => place != before,
@@ -153,6 +180,6 @@ impl Widget for ZtSlideTabs {
         if (self.sliding || moved) && self.frame == NextFrame::default() {
             self.frame = cx.new_next_frame();
         }
-        step
+        DrawStep::done()
     }
 }

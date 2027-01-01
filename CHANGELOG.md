@@ -15,7 +15,7 @@ All notable changes are written here. The format follows
 
 ### Changed
 - News: the stories read like a newspaper's front page. The page's name and today's date head it over a fine rule; the lead story sits beside a large picture, three stories follow in a row of picture cards, and the latest come under it with their pictures at the left. The big places go to recent stories that have a picture; a story without one takes the whole line instead of showing a stand-in. On a phone the lead's picture sits above it and the others keep a small picture at the right.
-- News: one margin all round: the cards keep the same room at the sides, at the bottom and between them as under the bar above. On a phone the bar's two rows keep as much room above the first as below the second.
+- News: one margin all round: the cards keep the same room at the sides, at the bottom and between them as under the bar above. On a phone the bar's two rows keep the same room above, between and below them, and the story counts sit level with the search field.
 - Tabs: the chosen ground slides from the old tab to the new one (new `ZtSlideTabs`), for the page buttons of the navbar and the tabs of the bottom and right panels; other buttons ease into and out of their chosen look instead of jumping.
 
 ## [1.0.23] - 2027-01-01

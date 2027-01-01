@@ -134,12 +134,11 @@ mod dsl {
                         tone: Tone.Muted
                     }
                 }
-                // Close under the row above: the two rows keep the bar's own gap between them.
+                // Under the row above, as far from it as the bar's edges are from the rows.
                 row_narrow := View{
                     visible: false
                     width: Fill height: 33
                     flow: Right spacing: 6
-                    margin: Inset{top: -3}
                     padding: Inset{left: 7 right: 7 bottom: 7}
                     align: Align{x: 0.0 y: 0.0}
                     search_narrow := ZtField{
@@ -148,7 +147,7 @@ mod dsl {
                         icon.icon: IconName.Search
                     }
                     stats_narrow := View{
-                        width: Fit height: Fit
+                        width: Fit height: 26
                         flow: Right spacing: 5
                         margin: Inset{left: 4 right: 2}
                         align: Align{x: 0.0 y: 0.5}
