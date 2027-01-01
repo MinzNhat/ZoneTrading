@@ -138,6 +138,20 @@ class LiveTradingTests(unittest.TestCase):
         self.assertNotIn("price", self.request())
         self.assertEqual(self.request()["type"], constants.ORDER_TYPE_BUY)
 
+    def test_an_order_takes_the_terminal_at_the_front_of_the_queue(self):
+        # Price reads take the terminal in the foreground; an order must not wait behind them.
+        lock = self.trading.lock
+        priorities = []
+        real = lock.acquire
+
+        def spy(priority=1, timeout=None):
+            priorities.append(priority)
+            return real(priority, timeout)
+
+        with patch.object(lock, "acquire", side_effect=spy):
+            self.trading.execute(self.body())
+        self.assertEqual(priorities[0], 0)
+
     def test_pending_limit_uses_requested_price_and_return(self):
         self.trading.execute(self.body(kind="LIMIT", price=95, stopLoss=90, takeProfit=110))
         self.assertEqual(self.request()["action"], constants.TRADE_ACTION_PENDING)

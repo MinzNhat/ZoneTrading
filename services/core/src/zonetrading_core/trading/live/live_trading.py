@@ -1050,6 +1050,12 @@ class LiveTrading:
                 info = m.symbol_info(symbol)
         return info, quote
 
+    def _order_lock(self):
+        """The terminal's lock at the front of the queue, where the lock has one."""
+
+        foreground = getattr(self.lock, "foreground", None)
+        return foreground() if callable(foreground) else self.lock
+
     def execute(self, body: TradeInput):
         if body.action in ("sweep", "enable-fast"):
             from zonetrading_core.trading.live import live_trading_bulk
@@ -1060,7 +1066,9 @@ class LiveTrading:
         signature = json.dumps(body.model_dump(exclude_unset=True), sort_keys=True)
         # Serialize all account checks and sends. A repeated request ID can
         # never execute twice, including after an uncertain broker response.
-        with self.lock:
+        # Foreground, as the price reads are: at the normal priority an order waited behind
+        # up to eight of them (or a quarter second) before it reached the terminal.
+        with self._order_lock():
             previous = self.results.get(body.requestId)
             if previous:
                 if previous[0] != signature:
