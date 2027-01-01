@@ -13,13 +13,15 @@ All notable changes are written here. The format follows
 - Web: the chart page stayed black after the loading screen in 1.0.23. The low-latency canvas request (`desynchronized`) made the browser show nothing of the WebGL canvas, so it is taken out again with its SDK patch `makepad-web-low-latency-canvas.patch`.
 - Fibonacci extension: while its first two points are placed they show their round knobs again (1.0.23 drew only the trend line).
 - `Cargo.lock`: the third-party `zmij` crate stays at the version it was locked to.
+- Position sheet: the stop loss, take profit, partial target and break-even it suggests start from the current price, not from the entry, and the lots to close never exceed what is left open after a partial close.
+- News on a phone or tablet: dragging the story list or the economic calendar scrolls it, with a short glide after a flick, and no longer opens the story under the finger.
 
 ### Changed
 - News: the stories read like a newspaper's front page. The page's name and today's date head it over a fine rule; the lead story sits beside a large picture, three stories follow in a row of picture cards, and the latest come under it with their pictures at the left. The big places go to recent stories that have a picture; a story without one takes the whole line instead of showing a stand-in. On a phone the lead's picture sits above it and the others keep a small picture at the right.
 - News: one margin all round, the bar's own padding: the cards keep the same room at the sides, at the bottom and between them, and line up under the bar's controls and their menus. On a phone the bar's two rows keep the same room above, between and below them, and the story counts sit level with the search field.
 - Tabs: the chosen ground slides from the old tab to the new one (new `ZtSlideTabs`), for the page buttons of the navbar and the tabs of the bottom and right panels; other buttons ease into and out of their chosen look instead of jumping.
 - Bottom panel on a phone: a tab showing only its icon is square. The replay bar takes two tidy rows, playing controls then where to start, each with its last buttons at the right end, instead of wrapping its controls anywhere. The line under the tab row is one pixel thick again over the account figures and the replay bar.
-- Bottom panel: the tab row keeps as much room under its tabs as above them. Its close-all button shows no arrow.
+- Bottom panel: the tab row keeps as much room under its tabs as above them. The close-all button is now "Manage positions" ("Manage orders" on the orders tab, "Manage" on a phone) with a sliders icon, in a quiet grey instead of red and without an arrow, since it opens choices rather than closing anything at once.
 - News: each market in the list has its own picture (breaking, crypto, macro, US stocks, Vietnam).
 - Price label on a phone: unless a place was chosen in the settings, the countdown sits under the price, and closer to it. A computer keeps it beside the price.
 - Position sheet on a phone: its buttons take two rows (stop loss, take profit, break-even; then partial close and break-even now), so no label is cut.

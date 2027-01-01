@@ -213,6 +213,23 @@ struct HitCard {
     url: String,
 }
 
+/// How far a press may move and still open what it pressed.
+const TAP_SLOP: f64 = 8.0;
+
+/// A drag of the news list (`calendar` false) or of the calendar.
+#[derive(Clone, Copy, Debug)]
+struct ListDrag {
+    calendar: bool,
+    /// The scroll when the finger went down.
+    from: f64,
+    /// Past the tap slop: a scroll, not a press.
+    moved: bool,
+    last_y: f64,
+    last_at: f64,
+    /// Pixels per second, smoothed, for the glide after it.
+    speed: f64,
+}
+
 #[derive(Script, ScriptHook, Widget)]
 pub struct NewsBoard {
     #[uid]
@@ -242,6 +259,16 @@ pub struct NewsBoard {
     cal_scroll: f64,
     #[rust]
     cal_max_scroll: f64,
+    /// A finger (or the mouse) dragging one of the two lists.
+    #[rust]
+    drag: Option<ListDrag>,
+    /// The list still gliding after a flick: which one and its speed in pixels per second.
+    #[rust]
+    glide: Option<(bool, f64)>,
+    #[rust]
+    glide_at: f64,
+    #[rust]
+    glide_frame: NextFrame,
     #[rust]
     hit_cards: Vec<HitCard>,
     #[rust]
@@ -295,6 +322,45 @@ pub enum NewsBoardAction {
 }
 
 impl NewsBoard {
+    fn scroll_list(&mut self, calendar: bool, to: f64) {
+        if calendar {
+            self.cal_scroll = to.clamp(0.0, self.cal_max_scroll);
+        } else {
+            self.wire_scroll = to.clamp(0.0, self.wire_max_scroll);
+        }
+    }
+
+    /// One frame of the glide after a flick: the speed fades out in about a second.
+    fn glide_step(&mut self, cx: &mut Cx) {
+        let Some((calendar, speed)) = self.glide else {
+            return;
+        };
+        let now = Cx::time_now();
+        let dt = (now - self.glide_at).clamp(0.0, 0.05);
+        self.glide_at = now;
+        let at = if calendar {
+            self.cal_scroll
+        } else {
+            self.wire_scroll
+        };
+        self.scroll_list(calendar, at + speed * dt);
+        let after = if calendar {
+            self.cal_scroll
+        } else {
+            self.wire_scroll
+        };
+        let speed = speed * (-dt * 3.5).exp();
+        // It stops when slow, or at either end of the list.
+        let stuck = (after - at).abs() < 1e-6 && dt > 0.0;
+        if speed.abs() < 20.0 || stuck {
+            self.glide = None;
+        } else {
+            self.glide = Some((calendar, speed));
+            self.glide_frame = cx.new_next_frame();
+        }
+        self.redraw(cx);
+    }
+
     fn split_layout(&self, bounds: Rect) -> (Option<Rect>, Option<Rect>) {
         // One margin on every side and between the cards, the same as the bar's own padding,
         // so the cards line up under its controls and their menus.
@@ -1252,7 +1318,62 @@ impl NewsBoard {
 
 impl Widget for NewsBoard {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
-        match event.hits(cx, self.area) {
+        if self.glide_frame.is_event(event).is_some() {
+            self.glide_step(cx);
+        }
+        // A swipe scrolls the list under it and opens nothing; only a press that stays put
+        // opens a story or works a control.
+        let dragged = self.drag.is_some_and(|drag| drag.moved);
+        let hit = event.hits(cx, self.area);
+        let lifted = matches!(hit, Hit::FingerUp(_));
+        match hit {
+            Hit::FingerDown(f) if f.is_primary_hit() => {
+                let (_, cal_rect) = self.split_layout(self.last_bounds);
+                let calendar = cal_rect.is_some_and(|r| r.contains(f.abs));
+                self.glide = None;
+                self.drag = Some(ListDrag {
+                    calendar,
+                    from: if calendar {
+                        self.cal_scroll
+                    } else {
+                        self.wire_scroll
+                    },
+                    moved: false,
+                    last_y: f.abs.y,
+                    last_at: Cx::time_now(),
+                    speed: 0.0,
+                });
+            }
+            Hit::FingerMove(f) => {
+                if let Some(mut drag) = self.drag {
+                    let pulled = f.abs_start.y - f.abs.y;
+                    if !drag.moved && (f.abs - f.abs_start).length() > TAP_SLOP {
+                        drag.moved = true;
+                    }
+                    if drag.moved {
+                        let now = Cx::time_now();
+                        let dt = (now - drag.last_at).max(1e-3);
+                        let step = (drag.last_y - f.abs.y) / dt;
+                        drag.speed = drag.speed * 0.6 + step * 0.4;
+                        drag.last_y = f.abs.y;
+                        drag.last_at = now;
+                        self.scroll_list(drag.calendar, drag.from + pulled);
+                        self.redraw(cx);
+                    }
+                    self.drag = Some(drag);
+                }
+            }
+            Hit::FingerUp(f) if dragged => {
+                if let Some(drag) = self.drag.take() {
+                    // A flick keeps the list going, slowing down; a drag that stopped does not.
+                    let still = Cx::time_now() - drag.last_at > 0.08;
+                    if !still && drag.speed.abs() > 120.0 && !f.device.has_hovers() {
+                        self.glide = Some((drag.calendar, drag.speed));
+                        self.glide_at = Cx::time_now();
+                        self.glide_frame = cx.new_next_frame();
+                    }
+                }
+            }
             Hit::FingerHoverIn(f) | Hit::FingerHoverOver(f) => {
                 self.hover_pos = Some(f.abs);
                 let over_card = self.hit_cards.iter().any(|c| c.rect.contains(f.abs))
@@ -1326,6 +1447,9 @@ impl Widget for NewsBoard {
                 }
             }
             _ => {}
+        }
+        if lifted {
+            self.drag = None;
         }
         if let Event::Scroll(scroll) = event {
             if self.last_bounds.contains(scroll.abs) {
