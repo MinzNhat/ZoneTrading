@@ -4,6 +4,75 @@ use super::{quick_dock, Editing};
 use crate::adapters::local_store::LocalStore;
 use crate::app::{ClusterSheetState, LevelSheetState, QuickTradePlace};
 
+/// The volume each symbol was last traded or set with, like MT5 mobile.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::app) struct LotBook {
+    /// The latest volume, for a symbol that has none yet.
+    pub(in crate::app) last: f64,
+    pub(in crate::app) by: std::collections::BTreeMap<String, f64>,
+}
+
+impl LotBook {
+    /// The most symbols remembered; the store stays small.
+    const MOST: usize = 200;
+
+    /// Reads the store, also the single number older versions kept.
+    pub(in crate::app) fn read(bytes: &[u8]) -> Option<Self> {
+        let fine = |lots: &f64| lots.is_finite() && *lots > 0.0;
+        match serde_json::from_slice::<serde_json::Value>(bytes).ok()? {
+            serde_json::Value::Number(last) => Some(Self {
+                last: last.as_f64().filter(fine).unwrap_or(0.0),
+                by: Default::default(),
+            }),
+            serde_json::Value::Object(book) => Some(Self {
+                last: book
+                    .get("last")
+                    .and_then(serde_json::Value::as_f64)
+                    .filter(fine)
+                    .unwrap_or(0.0),
+                by: book
+                    .get("by")
+                    .and_then(serde_json::Value::as_object)
+                    .map(|by| {
+                        by.iter()
+                            .filter_map(|(symbol, lots)| {
+                                Some((symbol.clone(), lots.as_f64().filter(fine)?))
+                            })
+                            .take(Self::MOST)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            }),
+            _ => None,
+        }
+    }
+
+    pub(in crate::app) fn write(&self) -> Vec<u8> {
+        serde_json::json!({ "last": self.last, "by": self.by })
+            .to_string()
+            .into_bytes()
+    }
+
+    /// The volume for a symbol: its own, else the latest, else 0.01.
+    pub(in crate::app) fn lots(&self, symbol: &str) -> f64 {
+        self.by
+            .get(symbol)
+            .copied()
+            .or((self.last > 0.0).then_some(self.last))
+            .unwrap_or(0.01)
+    }
+
+    pub(in crate::app) fn remember(&mut self, symbol: &str, lots: f64) {
+        self.last = lots;
+        if !symbol.is_empty() {
+            if !self.by.contains_key(symbol) && self.by.len() >= Self::MOST {
+                return;
+            }
+            self.by.insert(symbol.to_string(), lots);
+        }
+    }
+}
+
 pub(in crate::app) struct TradeDesk {
     /// What the form dialog is open for.
     pub(in crate::app) editing: Option<Editing>,
@@ -39,8 +108,12 @@ pub(in crate::app) struct TradeDesk {
     /// Persisted one-click trading toggle for this account/device.
     pub(in crate::app) one_click: bool,
     pub(in crate::app) one_click_store: LocalStore,
-    /// Persisted last used lot size so users do not have to re-enter it from 0.01 every time.
+    /// Persisted lot sizes, one per symbol and the latest, so users do not have to
+    /// re-enter them from 0.01 every time.
     pub(in crate::app) lot_store: LocalStore,
+    pub(in crate::app) lot_book: LotBook,
+    /// The symbol `quick_trade_lots` belongs to; another symbol brings its own.
+    pub(in crate::app) lots_symbol: String,
     /// The deals of the history tab from and until these times, `YYYY-MM-DD HH:MM`; empty is open.
     pub(in crate::app) history_from: String,
     pub(in crate::app) history_to: String,
@@ -86,6 +159,8 @@ impl Default for TradeDesk {
             one_click: Default::default(),
             one_click_store: LocalStore::new("trade-one-click"),
             lot_store: LocalStore::new("trade-lots"),
+            lot_book: Default::default(),
+            lots_symbol: Default::default(),
             history_from: Default::default(),
             history_to: Default::default(),
             history_on_chart_panes: Default::default(),
@@ -98,5 +173,31 @@ impl Default for TradeDesk {
             risk_owner: Default::default(),
             focused_journal_marker: Default::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LotBook;
+
+    #[test]
+    fn each_symbol_keeps_its_lots() {
+        // What older versions kept: one number, now the latest for every symbol.
+        let old = LotBook::read(b"0.05").unwrap();
+        assert_eq!(old.lots("XAUUSD"), 0.05);
+        let mut book = LotBook::default();
+        assert_eq!(book.lots("XAUUSD"), 0.01);
+        book.remember("XAUUSD", 0.2);
+        book.remember("BTCUSDT", 0.03);
+        assert_eq!(book.lots("XAUUSD"), 0.2);
+        assert_eq!(book.lots("BTCUSDT"), 0.03);
+        // A symbol not used yet starts from the latest.
+        assert_eq!(book.lots("EURUSD"), 0.03);
+        let again = LotBook::read(&book.write()).unwrap();
+        assert_eq!(again, book);
+        assert!(LotBook::read(b"{\"last\":-1,\"by\":{\"A\":\"x\"}}")
+            .unwrap()
+            .by
+            .is_empty());
     }
 }

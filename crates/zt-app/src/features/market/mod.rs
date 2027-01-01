@@ -1371,6 +1371,14 @@ impl MarketController {
         true
     }
 
+    /// The streams of these symbols carry their book's changes; the others only prices.
+    pub fn want_book_changes(&mut self, cx: &mut Cx, symbols: &[String]) {
+        for stream in &mut self.streams {
+            let on = symbols.iter().any(|one| one == stream.symbol());
+            stream.set_depth(cx, on);
+        }
+    }
+
     /// Requests one live Binance order-book depth snapshot (`limit=100`) for Liquidity Heatmap.
     /// Returns `true` if started; skips if already in flight or symbol is not Binance.
     pub fn ask_heatmap_depth(&mut self, cx: &mut Cx, place: usize, symbol: &str) -> bool {

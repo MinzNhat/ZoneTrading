@@ -158,7 +158,19 @@ fn pine_worker(jobs: Receiver<PineJob>, done: Sender<PineResult>) {
             .scripts
             .into_iter()
             .map(|one| {
-                let mut study = sessions.study(&one, &job.bars, &job.market);
+                // A script that trips a bug in the engine stops alone, with a problem to show,
+                // instead of taking this thread and every other script's updates with it.
+                let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    sessions.study(&one, &job.bars, &job.market)
+                }));
+                let mut study = ran.unwrap_or_else(|_| {
+                    sessions.all.retain(|(same, ..)| same != &one);
+                    let problem = pine::Problem {
+                        line: 0,
+                        message: "The script stopped on an internal error.".into(),
+                    };
+                    pine_study(&one, Err(problem), &job.bars)
+                });
                 shift_study(&mut study, job.start);
                 (one, job.key, study)
             })
@@ -482,8 +494,20 @@ impl Studies {
                 return false;
             };
             let mut latest = None;
-            while let Ok(msg) = rx.try_recv() {
-                latest = Some(msg);
+            let gone = loop {
+                match rx.try_recv() {
+                    Ok(msg) => latest = Some(msg),
+                    Err(mpsc::TryRecvError::Empty) => break false,
+                    Err(mpsc::TryRecvError::Disconnected) => break true,
+                }
+            };
+            if gone && latest.is_none() {
+                // The worker is gone without an answer: forget it so the next count starts
+                // another, instead of waiting for it forever.
+                self.pine_worker = None;
+                self.pine_in_flight = None;
+                self.made = None;
+                return true;
             }
             let Some((gen, results)) = latest else {
                 return false;

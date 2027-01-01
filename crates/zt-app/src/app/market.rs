@@ -91,14 +91,20 @@ impl App {
 
     pub(in crate::app) fn request_footprints(&mut self, cx: &mut Cx) {
         let count = self.charts(cx).len();
+        let mut books = Vec::new();
         for place in 0..count {
             let symbol = self.market.symbol(place).to_string();
             let mut wanted = Vec::new();
             let mut wants_heatmap = false;
+            let mut book = false;
             self.with_chart(cx, place, |_, chart| {
                 wanted = chart.wanted_footprints();
                 wants_heatmap = chart.wants_heatmap_depth();
+                book = chart.wants_book_changes();
             });
+            if book {
+                books.push(symbol.clone());
+            }
             for (bar_time, duration, step) in wanted {
                 if self
                     .market
@@ -115,5 +121,6 @@ impl App {
                 });
             }
         }
+        self.market.want_book_changes(cx, &books);
     }
 }

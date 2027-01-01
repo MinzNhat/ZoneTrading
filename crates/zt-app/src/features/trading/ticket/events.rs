@@ -76,6 +76,13 @@ impl Widget for TradeTicket {
         if let Some(lots) = sizing {
             self.size_from_risk(cx, lots);
         }
+        // Whatever moved the volume (typing, the steps, the slider, risk sizing), the
+        // app hears it once so the quick Buy/Sell bar and the symbol's memory follow.
+        let lots = self.lots(cx);
+        if self.started && lots.is_finite() && lots > 0.0 && (lots - self.told_lots).abs() > 1e-9 {
+            self.told_lots = lots;
+            cx.widget_action(uid, TicketAction::Lots(lots));
+        }
         // Figures that follow the fields: what SL and TP come to, the grid's preview.
         self.refresh(cx);
     }

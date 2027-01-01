@@ -726,13 +726,11 @@ impl AppMain for App {
                 .set_one_click(cx, self.desk.one_click);
         }
         if let Some(body) = self.desk.lot_store.poll(cx, event) {
-            if let Ok(saved) = serde_json::from_slice::<f64>(&body) {
-                if saved.is_finite() && saved > 0.0 {
-                    self.desk.quick_trade_lots = (saved * 100.0).round() / 100.0;
-                    self.ui
-                        .trade_ticket(cx, ids!(trade_ticket))
-                        .set_lots(cx, self.desk.quick_trade_lots);
-                }
+            if let Some(book) = crate::app::trading::desk::LotBook::read(&body) {
+                self.desk.lot_book = book;
+                // Read again for the symbol on screen once the book is here.
+                let symbol = std::mem::take(&mut self.desk.lots_symbol);
+                self.follow_lots_symbol(cx, &symbol);
             }
         }
         let saved = self.telegram.saved();

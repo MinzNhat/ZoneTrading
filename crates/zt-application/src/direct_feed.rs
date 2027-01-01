@@ -520,16 +520,24 @@ pub fn book_ticker(body: &[u8]) -> Option<(f64, f64)> {
 /// Combined WebSocket URL for Binance best bid/ask (`@bookTicker`) + live order-book
 /// diff depth (`@depth@500ms` on Futures, `@depth@1000ms` on Spot) so all Binance coins
 /// accumulate a deep local order book beyond the REST 1000-level limit with zero REST polling.
-pub fn stream_url(id: &str) -> Option<String> {
+/// `depth`: the order book's changes come too, only while a liquidity heatmap shows the
+/// symbol; parsing one or two books a second costs a weak phone for nothing otherwise.
+pub fn stream_url(id: &str, depth: bool) -> Option<String> {
     let (market, code) = binance_symbol(id)?;
     let code = code.to_ascii_lowercase();
+    let book = |every: &str| match depth {
+        true => format!("/{code}@depth@{every}"),
+        false => String::new(),
+    };
     Some(match market {
         Market::Spot => format!(
-            "wss://stream.binance.com:9443/stream?streams={code}@bookTicker/{code}@depth@1000ms"
+            "wss://stream.binance.com:9443/stream?streams={code}@bookTicker{}",
+            book("1000ms")
         ),
-        Market::Futures => {
-            format!("wss://fstream.binance.com/stream?streams={code}@bookTicker/{code}@depth@500ms")
-        }
+        Market::Futures => format!(
+            "wss://fstream.binance.com/stream?streams={code}@bookTicker{}",
+            book("500ms")
+        ),
     })
 }
 
@@ -788,7 +796,11 @@ mod tests {
         let text = tick_text(futures, "binance-futures:XAUUSDT", 1).unwrap();
         assert!(text.contains("1798124898031"));
         assert_eq!(
-            stream_url("binance-futures:XAUUSDT").unwrap(),
+            stream_url("binance-futures:XAUUSDT", false).unwrap(),
+            "wss://fstream.binance.com/stream?streams=xauusdt@bookTicker"
+        );
+        assert_eq!(
+            stream_url("binance-futures:XAUUSDT", true).unwrap(),
             "wss://fstream.binance.com/stream?streams=xauusdt@bookTicker/xauusdt@depth@500ms"
         );
         let mt5 = br#"{"symbol":"XAUUSD","bid":3650.1,"ask":3650.4,"time":1700,"timeMsc":1700123}"#;

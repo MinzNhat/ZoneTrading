@@ -9,8 +9,8 @@ use crate::i18n::{Locale, Message};
 use makepad_widgets::popover::PopoverWidgetRefExt;
 use zt_core::trading::order_planning::Spec;
 use zt_ui::components::{
-    Icon, MenuEntry, MenuItem, Tone, Trailing, ZtButtonWidgetRefExt, ZtInputWidgetRefExt,
-    ZtLabelWidgetRefExt, ZtMenuWidgetRefExt,
+    Icon, MenuEntry, MenuItem, Tone, Trailing, ZtButtonWidgetRefExt, ZtLabelWidgetRefExt,
+    ZtMenuWidgetRefExt,
 };
 
 use super::*;
@@ -30,6 +30,7 @@ impl App {
         let lists = self.panels.bottom_open && self.panels.bottom_tab != BottomTab::Replay;
         let place = self.place(cx);
         let symbol = self.market.symbol(place).to_string();
+        self.follow_lots_symbol(cx, &symbol);
         let ticket = self.ui.trade_ticket(cx, ids!(trade_ticket));
         let side = ticket.side();
         let open = self.panels.trade_open;
@@ -150,10 +151,7 @@ impl App {
             let buy_btn = bar.zt_button(cx, ids!(qt_buy));
             buy_btn.set_text(cx, &format!("{}  {ask_s}", text(Message::TradeBuy)));
             buy_btn.update(cx, |b| b.tint = Some(look.up));
-            let lot_input = bar.zt_input(cx, ids!(qt_lots));
-            if !lot_input.focused(cx) {
-                lot_input.set_text(cx, &format!("{:.2}", self.desk.quick_trade_lots));
-            }
+            self.show_quick_lots(cx, &bar);
             let pop = bar.popover(cx, ids!(qt_lot_pop));
             let pop_content = pop.content();
             pop_content
