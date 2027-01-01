@@ -114,6 +114,10 @@ pub struct WorkspacesController {
     templates: Vec<Record>,
     templates_state: TemplatesState,
     outcomes: Vec<Outcome>,
+    /// Workspaces to delete, in turn, once no other workspace request is under way, and
+    /// whether the first has already been tried once against a newer revision.
+    deleting: Vec<WorkspaceId>,
+    delete_retried: bool,
 }
 
 impl Default for WorkspacesController {
@@ -137,6 +141,8 @@ impl Default for WorkspacesController {
             templates: Vec::new(),
             templates_state: TemplatesState::Loading,
             outcomes: Vec::new(),
+            deleting: Vec::new(),
+            delete_retried: false,
         }
     }
 }
@@ -257,6 +263,8 @@ impl WorkspacesController {
         cx.stop_timer(self.refresh_timer);
         (self.busy, self.loaded) = (false, false);
         self.heard.clear();
+        self.deleting.clear();
+        self.delete_retried = false;
         self.templates.clear();
         self.templates_state = TemplatesState::Loading;
     }
@@ -278,7 +286,7 @@ impl WorkspacesController {
             return;
         }
         let Some(save) = self.tabs.next_save() else {
-            return;
+            return self.delete_next(cx, &bearer);
         };
         self.busy = true;
         let path = format!("{WORKSPACES}/{}", save.record.key);
@@ -310,9 +318,9 @@ impl WorkspacesController {
     }
 
     /// Whether the library may delete it: only what is stored completely.
+    /// Any workspace can go, also one with edits still on their way: those are dropped.
     pub fn can_delete(&self, id: WorkspaceId) -> bool {
-        let found = self.tabs.all().iter().find(|one| one.id == id);
-        self.is_guest() || found.is_some_and(|one| !one.dirty && one.revision > 0)
+        self.tabs.all().iter().any(|one| one.id == id)
     }
 
     pub fn delete(&mut self, cx: &mut Cx, id: WorkspaceId, bearer: Option<String>) {
@@ -322,10 +330,38 @@ impl WorkspacesController {
         let Some(bearer) = bearer else {
             return self.edit(cx, |tabs| tabs.remove(id));
         };
-        if let Some(one) = self.tabs.all().iter().find(|one| one.id == id) {
+        self.tabs.drop_edits(id);
+        if !self.deleting.contains(&id) {
+            self.deleting.push(id);
+        }
+        self.delete_next(cx, &bearer);
+    }
+
+    /// Sends the next delete when no other workspace request is under way, so a save answered
+    /// meanwhile can never make it collide with a revision it did not know.
+    fn delete_next(&mut self, cx: &mut Cx, bearer: &str) {
+        while !self.busy {
+            let Some(&id) = self.deleting.first() else {
+                return;
+            };
+            let Some(one) = self.tabs.all().iter().find(|one| one.id == id) else {
+                self.deleting.remove(0);
+                self.delete_retried = false;
+                continue;
+            };
+            if one.revision == 0 {
+                // Core never had it.
+                self.deleting.remove(0);
+                self.delete_retried = false;
+                self.edit(cx, |tabs| tabs.remove(id));
+                continue;
+            }
             let path = format!("{WORKSPACES}/{}", one.key);
+            let revision = one.revision;
+            self.busy = true;
             self.client
-                .delete(cx, bearer, Ask::Delete(id), &path, one.revision);
+                .delete(cx, bearer.to_string(), Ask::Delete(id), &path, revision);
+            return;
         }
     }
 
@@ -492,6 +528,9 @@ impl WorkspacesController {
                 };
                 self.keep(cx);
                 self.save_soon(cx);
+                if let Some(bearer) = bearer {
+                    self.delete_next(cx, bearer);
+                }
             }
             Ask::Save(save) => {
                 self.busy = false;
@@ -514,14 +553,36 @@ impl WorkspacesController {
                 self.tabs.saved(&save, record);
                 self.keep(cx);
                 self.save_soon(cx);
+                if let Some(bearer) = bearer {
+                    self.delete_next(cx, bearer);
+                }
             }
             Ask::Delete(id) if good => {
+                self.busy = false;
                 self.heard.clear();
+                self.deleting.retain(|one| *one != id);
+                self.delete_retried = false;
                 self.edit(cx, |tabs| tabs.remove(id));
             }
-            Ask::Delete(_) => {
-                let problem = Outcome::Problem(Message::WorkspaceNotDeleted);
-                self.outcomes.push(problem);
+            Ask::Delete(id) => {
+                self.busy = false;
+                let again = (status == 409 || status == 0) && !self.delete_retried;
+                match bearer.filter(|_| again) {
+                    // Core holds a newer revision (or the answer was lost): learn it, then try
+                    // once more.
+                    Some(bearer) => {
+                        self.delete_retried = true;
+                        self.heard.clear();
+                        self.busy = true;
+                        self.ask(cx, bearer.to_string(), Ask::List, WORKSPACES);
+                    }
+                    None => {
+                        self.deleting.retain(|one| *one != id);
+                        self.delete_retried = false;
+                        let problem = Outcome::Problem(Message::WorkspaceNotDeleted);
+                        self.outcomes.push(problem);
+                    }
+                }
             }
             Ask::Templates => match Record::decode_templates(&body).filter(|_| good) {
                 Some(templates) => {

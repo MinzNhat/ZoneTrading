@@ -734,7 +734,9 @@ pub fn resolve(
                 .as_deref()
                 .unwrap_or_default()
                 .to_lowercase();
-            source == hint || source.starts_with(&hint) || label.contains(&hint)
+            // `binance` is not `binance-futures`: a source named only in part is no match,
+            // so the caller hears which sources there are instead of getting another one.
+            source == hint || (label.contains(&hint) && !source.starts_with(&hint))
         };
         let within = || all.iter().filter(fits);
         return within()
@@ -807,8 +809,14 @@ mod tests {
             resolve(&symbols, "XAU", futures, Some("mt5")).as_deref(),
             Some("XAUUSD")
         );
+        // `binance` means Binance Spot only: its futures are another source.
+        assert_eq!(resolve(&symbols, "XAUUSD", None, Some("binance")), None);
         assert_eq!(
-            resolve(&symbols, "XAUUSD", None, Some("binance")).as_deref(),
+            resolve(&symbols, "BTCUSDT", None, Some("binance")).as_deref(),
+            Some("binance:BTCUSDT")
+        );
+        assert_eq!(
+            resolve(&symbols, "XAUUSDT", None, Some("binance-futures")).as_deref(),
             Some("binance-futures:XAUUSDT")
         );
         assert_eq!(resolve(&symbols, "FPT", None, Some("mt5")), None);

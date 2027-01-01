@@ -99,13 +99,20 @@ impl DrawMotion {
                 Self::step_stroke_clicks(stroke, prep, ctx);
                 false
             }
-            StrokeStage::DragTp | StrokeStage::DragSl | StrokeStage::DragLevels => {
+            StrokeStage::DragSl | StrokeStage::DragLevels => {
                 Self::step_stroke_handles(stroke, prep, ctx);
                 false
             }
             StrokeStage::Done => {
                 // A finished shape stays on the chart while the others finish.
-                if !(stroke.slot == 0 && drawn_on_board(prep)) {
+                if stroke.stand_in.is_some() {
+                    ctx.secondary_previews.push(Self::levelled(
+                        stroke,
+                        prep,
+                        prep.position_extra_levels.len(),
+                        None,
+                    ));
+                } else if !(stroke.slot == 0 && drawn_on_board(prep)) {
                     ctx.secondary_previews.push(if stroke.tp_px.is_some() {
                         interpolated_position_preview(
                             prep,
@@ -119,7 +126,7 @@ impl DrawMotion {
                     });
                 }
                 ctx.cursors.push(CursorLook {
-                    at: stroke.end_px,
+                    at: stroke.rest_px.unwrap_or(stroke.end_px),
                     label: cursor_name(stroke.slot),
                     shown: 1.0,
                     ..CursorLook::default()
@@ -272,7 +279,13 @@ impl DrawMotion {
                 stroke.created_id = created;
             }
             if stroke.tp_px.is_some() {
-                stroke.stage = StrokeStage::DragTp;
+                // The pull already put the target in place: the stop is next, from where the
+                // tool left it.
+                if let Some(id) = stroke.created_id.clone() {
+                    Self::take_stand_in(stroke, prep, ctx, &id);
+                }
+                stroke.from_px = pos;
+                stroke.stage = StrokeStage::DragSl;
                 stroke.stage_began = ctx.now;
             } else {
                 stroke.stage = StrokeStage::Done;
@@ -346,49 +359,92 @@ impl DrawMotion {
         }
     }
 
-    /// Drives the `DragTp` and `DragSl` handle-drag stages for Position drawings.
+    /// Keeps the Position the tool made as the shape Zoni pulls, and finds its stop knob: in
+    /// the middle of the box it really got, on the stop it really got.
+    fn take_stand_in(
+        stroke: &mut ActiveStroke,
+        prep: &PreparedItem,
+        ctx: &mut StrokeStepCtx<'_>,
+        id: &str,
+    ) {
+        let mut made = None;
+        ctx.app.with_pane(ctx.cx, ctx.place, |cx, pane| {
+            pane.with_chart(cx, |cx, chart| {
+                chart.edit_board(cx, |board, _, _| made = board.get(id).cloned());
+            });
+        });
+        let Some(made) = made else {
+            return;
+        };
+        let (Some(from), Some(to), Some(stop)) = (
+            made.number("time"),
+            made.number("time2"),
+            made.number("stopPrice"),
+        ) else {
+            return;
+        };
+        let mid = (from + to) * 0.5;
+        let sl = prep.position_legs.map(|legs| legs.2).unwrap_or(stop);
+        let (mut grab, mut target) = (None, None);
+        ctx.app.with_pane(ctx.cx, ctx.place, |cx, pane| {
+            grab = pane.screen_point_in_plot(cx, mid, stop, PLOT_EDGE_MARGIN_PX);
+            target = pane.screen_point_in_plot(cx, mid, sl, PLOT_EDGE_MARGIN_PX);
+        });
+        stroke.stop_grab_px = grab.or(stroke.stop_grab_px);
+        stroke.sl_px = target.or(stroke.sl_px);
+        stroke.stop_from = Some(stop);
+        stroke.stand_in = Some(made);
+    }
+
+    /// The Position with its stop `share` of the way from where the tool left it to Zoni's.
+    fn pulled_stop(stroke: &ActiveStroke, prep: &PreparedItem, share: f64) -> Drawing {
+        let Some((entry, tp, sl, _, _)) = prep.position_legs else {
+            return interpolated_preview(prep, 1.0);
+        };
+        let from = stroke.stop_from.unwrap_or(entry - (tp - entry));
+        let stop = from + (sl - from) * share;
+        let mut shape = match &stroke.stand_in {
+            Some(made) => made.clone(),
+            None => interpolated_position_preview(prep, 1.0, 1.0, 0, None),
+        };
+        shape.set("stopPrice", stop);
+        shape
+    }
+
+    /// The Position with its stop in place and its extra levels shown up to `revealed`.
+    fn levelled(
+        stroke: &ActiveStroke,
+        prep: &PreparedItem,
+        revealed: usize,
+        active: Option<f64>,
+    ) -> Drawing {
+        let levels = interpolated_position_preview(prep, 1.0, 1.0, revealed, active);
+        if stroke.stand_in.is_none() {
+            return levels;
+        }
+        let mut shape = Self::pulled_stop(stroke, prep, 1.0);
+        if let Some(settings) = levels.value().get("positionSettings").cloned() {
+            shape.set("positionSettings", settings);
+        }
+        shape
+    }
+
+    /// Drives the `DragSl` and `DragLevels` handle-drag stages for Position drawings.
     fn step_stroke_handles(
         stroke: &mut ActiveStroke,
         prep: &PreparedItem,
         ctx: &mut StrokeStepCtx<'_>,
     ) {
         match stroke.stage {
-            StrokeStage::DragTp => {
-                // Straight up or down from the entry line, where the target knob starts.
-                let tp = stroke.tp_px.unwrap_or(stroke.end_px);
-                let grab = DVec2 {
-                    x: tp.x,
-                    y: stroke.start_px.y,
-                };
-                let t = ((ctx.now - stroke.stage_began) / HANDLE_DRAG_SECS).clamp(0.0, 1.0);
-                let eased = ease_out_cubic(t);
-                let pos = lerp_pt(grab, tp, eased);
-                if stroke.slot == 0 {
-                    *ctx.lead_pos = pos;
-                }
-                ctx.secondary_previews
-                    .push(interpolated_position_preview(prep, eased, 0.0, 0, None));
-                ctx.cursors.push(CursorLook {
-                    at: pos,
-                    label: cursor_name(stroke.slot),
-                    press: 0.25,
-                    shown: 1.0,
-                    ..CursorLook::default()
-                });
-                if t >= 1.0 {
-                    stroke.stage = StrokeStage::DragSl;
-                    stroke.stage_began = ctx.now;
-                }
-            }
             StrokeStage::DragSl => {
-                // The target is let go first; the cursor moves to the stop knob on the entry
-                // line, presses it and pulls it straight to the stop.
+                // The target is let go first; the cursor moves to the stop knob where the
+                // tool left it, presses it and pulls it straight to the stop.
                 let sl = stroke.sl_px.unwrap_or(stroke.start_px);
-                let from = stroke.tp_px.unwrap_or(stroke.start_px);
-                let grab = DVec2 {
+                let from = stroke.from_px;
+                let grab = stroke.stop_grab_px.unwrap_or(DVec2 {
                     x: sl.x,
                     y: stroke.start_px.y,
-                };
+                });
                 let total = HANDLE_DRAG_SECS * (1.0 + SL_MOVE_SHARE);
                 let t = ((ctx.now - stroke.stage_began) / total).clamp(0.0, 1.0);
                 let split = SL_MOVE_SHARE / (1.0 + SL_MOVE_SHARE);
@@ -403,7 +459,7 @@ impl DrawMotion {
                     *ctx.lead_pos = pos;
                 }
                 ctx.secondary_previews
-                    .push(interpolated_position_preview(prep, 1.0, eased, 0, None));
+                    .push(Self::pulled_stop(stroke, prep, eased));
                 ctx.cursors.push(CursorLook {
                     at: pos,
                     label: cursor_name(stroke.slot),
@@ -412,6 +468,7 @@ impl DrawMotion {
                     ..CursorLook::default()
                 });
                 if t >= 1.0 {
+                    stroke.rest_px = Some(sl);
                     if stroke.level_pxs.is_empty() {
                         stroke.stage = StrokeStage::Done;
                     } else {
@@ -435,13 +492,8 @@ impl DrawMotion {
                 if stroke.slot == 0 {
                     *ctx.lead_pos = pos;
                 }
-                ctx.secondary_previews.push(interpolated_position_preview(
-                    prep,
-                    1.0,
-                    1.0,
-                    idx,
-                    Some(eased),
-                ));
+                ctx.secondary_previews
+                    .push(Self::levelled(stroke, prep, idx, Some(eased)));
                 ctx.cursors.push(CursorLook {
                     at: pos,
                     label: cursor_name(stroke.slot),
@@ -451,6 +503,7 @@ impl DrawMotion {
                 });
                 if t >= 1.0 {
                     stroke.from_px = target_px;
+                    stroke.rest_px = Some(target_px);
                     stroke.level_idx += 1;
                     stroke.stage_began = ctx.now;
                     if stroke.level_idx >= stroke.level_pxs.len() {

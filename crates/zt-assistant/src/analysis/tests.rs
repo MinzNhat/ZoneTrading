@@ -529,6 +529,21 @@ fn positions_never_extend_from_the_current_bar() {
 }
 
 #[test]
+fn rays_run_on_unless_told_to_stop() {
+    let ray = |extend_bars| DrawItem::Tool {
+        tool: "ray".into(),
+        points: vec![(1_000.0, 1.0), (2_000.0, 2.0)],
+        text: None,
+        color: None,
+        extend_bars,
+        font_size: None,
+        extras: Map::new(),
+    };
+    assert_eq!(ray(None).wants_extend_bars(), None);
+    assert_eq!(ray(Some(20)).wants_extend_bars(), Some(20));
+}
+
+#[test]
 fn expanded_options_apply_fib_level_colors_text_align_and_timeframe_visibility() {
     let candles = synthetic_structure_candles();
     let t0 = candles[4].time.value() as f64;

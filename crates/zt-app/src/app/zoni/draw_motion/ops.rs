@@ -7,7 +7,8 @@ use zt_core::drawings::Mutation;
 
 const MARQUEE_DRAG_SECS: f64 = 0.28;
 const MARQUEE_PAD_PX: f64 = 14.0;
-const MAX_WAVE_DRAWINGS: usize = 6;
+/// Ctrl stays held between boxes: a quicker hop than a full flight.
+const MARQUEE_HOP_SECS: f64 = 0.2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SelectSub {
@@ -72,23 +73,22 @@ fn plan_delete_waves(boxes: Vec<(String, DVec2, DVec2)>, plot: Rect) -> Vec<Dele
     if boxes.is_empty() {
         return Vec::new();
     }
-    let max_w = (plot.size.x * 0.62).max(160.0);
-    let max_h = (plot.size.y * 0.62).max(120.0);
+    // One box takes every drawing it can reach; only far-apart groups need another.
+    let max_w = (plot.size.x * 0.9).max(160.0);
+    let max_h = (plot.size.y * 0.9).max(120.0);
     let mut sorted = boxes;
     sorted.sort_by(|a, b| a.1.x.total_cmp(&b.1.x).then(a.1.y.total_cmp(&b.1.y)));
 
     let mut waves: Vec<DeleteWavePlan> = Vec::new();
     for (id, min_pt, max_pt) in sorted {
         if let Some(last) = waves.last_mut() {
-            if last.ids.len() < MAX_WAVE_DRAWINGS {
-                let cand_min = dvec2(last.from_px.x.min(min_pt.x), last.from_px.y.min(min_pt.y));
-                let cand_max = dvec2(last.to_px.x.max(max_pt.x), last.to_px.y.max(max_pt.y));
-                if (cand_max.x - cand_min.x) <= max_w && (cand_max.y - cand_min.y) <= max_h {
-                    last.ids.push(id);
-                    last.from_px = cand_min;
-                    last.to_px = cand_max;
-                    continue;
-                }
+            let cand_min = dvec2(last.from_px.x.min(min_pt.x), last.from_px.y.min(min_pt.y));
+            let cand_max = dvec2(last.to_px.x.max(max_pt.x), last.to_px.y.max(max_pt.y));
+            if (cand_max.x - cand_min.x) <= max_w && (cand_max.y - cand_min.y) <= max_h {
+                last.ids.push(id);
+                last.from_px = cand_min;
+                last.to_px = cand_max;
+                continue;
             }
         }
         waves.push(DeleteWavePlan {
@@ -140,6 +140,10 @@ impl DrawMotion {
             "time2",
             "stopPrice",
             "targetPrice",
+            // No setting on screen shows an alert: it is set with the selection.
+            "alert",
+            "alertEnabled",
+            "alertMessage",
         ] {
             if let Some(v) = fields.get(key) {
                 coords_patch.insert(key.to_string(), v.clone());
@@ -333,7 +337,12 @@ impl DrawMotion {
         let wave = waves[*wave_idx].clone();
         match *sub {
             DeleteSub::FlyToCorner => {
-                let t = ((now - *began) / FLY_DURATION_SECS).clamp(0.0, 1.0);
+                let flight = if *wave_idx == 0 {
+                    FLY_DURATION_SECS
+                } else {
+                    MARQUEE_HOP_SECS
+                };
+                let t = ((now - *began) / flight).clamp(0.0, 1.0);
                 self.lead_pos = lerp_pt(*from, wave.from_px, ease_in_out_cubic(t));
                 cursors.push(CursorLook {
                     at: self.lead_pos,
@@ -361,19 +370,26 @@ impl DrawMotion {
                     ..CursorLook::default()
                 });
                 if t >= 1.0 {
+                    // Ctrl adds each box to what is chosen; the bin is pressed once at the end.
+                    let picked = picked_through(waves, *wave_idx);
                     app.with_pane(cx, place, |cx, pane| {
                         pane.set_synthetic_marquee(cx, None);
                         pane.with_chart(cx, |cx, chart| {
                             chart.edit_board(cx, |board, _, _| {
-                                board.choose_many(&wave.ids);
+                                board.choose_many(&picked);
                             });
                         });
                         pane.refresh_drawing_bar(cx);
                     });
                     *from = cur;
-                    *sub = DeleteSub::FlyToTrash;
                     *began = now;
                     self.last_progress_at = now;
+                    if *wave_idx + 1 < waves.len() {
+                        *wave_idx += 1;
+                        *sub = DeleteSub::FlyToCorner;
+                    } else {
+                        *sub = DeleteSub::FlyToTrash;
+                    }
                 }
             }
             DeleteSub::FlyToTrash => {
@@ -382,12 +398,9 @@ impl DrawMotion {
                     trash_rect = pane.drawing_bar_spot(cx, ids!(delete));
                 });
                 let Some(r) = trash_rect else {
-                    // DrawingBar hidden: delete selected wave directly and continue.
-                    remove_wave(app, cx, place, &wave.ids);
-                    *wave_idx += 1;
-                    *from = self.lead_pos;
-                    *sub = DeleteSub::FlyToCorner;
-                    *began = now;
+                    // DrawingBar hidden: delete what is chosen directly.
+                    remove_wave(app, cx, place, &picked_through(waves, *wave_idx));
+                    *wave_idx = waves.len();
                     self.last_progress_at = now;
                     return (cursors, None);
                 };
@@ -415,17 +428,23 @@ impl DrawMotion {
                     ..CursorLook::default()
                 });
                 if t >= 1.0 {
-                    remove_wave(app, cx, place, &wave.ids);
-                    *wave_idx += 1;
-                    *from = self.lead_pos;
-                    *sub = DeleteSub::FlyToCorner;
-                    *began = now;
+                    remove_wave(app, cx, place, &picked_through(waves, *wave_idx));
+                    *wave_idx = waves.len();
                     self.last_progress_at = now;
                 }
             }
         }
         (cursors, None)
     }
+}
+
+/// Every drawing the boxes up to and including `last` take.
+fn picked_through(waves: &[DeleteWavePlan], last: usize) -> Vec<String> {
+    waves
+        .iter()
+        .take(last + 1)
+        .flat_map(|wave| wave.ids.iter().cloned())
+        .collect()
 }
 
 fn remove_wave(app: &mut App, cx: &mut Cx, place: usize, ids: &[String]) {

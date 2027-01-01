@@ -107,6 +107,13 @@ struct ActiveStroke {
     /// Position TP & SL handle pixels (only for `DrawItem::Position`).
     tp_px: Option<DVec2>,
     sl_px: Option<DVec2>,
+    /// Where a Position's stop knob is once its box is made, and the stop's price there.
+    stop_grab_px: Option<DVec2>,
+    stop_from: Option<f64>,
+    /// The Position the lead cursor made, shown in its place while Zoni pulls its knobs.
+    stand_in: Option<Drawing>,
+    /// Where the cursor rests once the stroke is done, when not at its end.
+    rest_px: Option<DVec2>,
     /// Extra Position level pixels (BE target & partial TP targets) animated in `DragLevels`.
     level_pxs: Vec<DVec2>,
     level_idx: usize,
@@ -131,7 +138,6 @@ enum StrokeStage {
     TapTool,
     FlyToStart,
     DragBody,
-    DragTp,
     DragSl,
     /// Sweeps BE target and partial TP levels into place on Position drawings.
     DragLevels,
@@ -736,6 +742,8 @@ impl DrawMotion {
             let mut end_px = fallback_px;
             let mut tp_px = None;
             let mut sl_px = None;
+            let mut stop_grab_px = None;
+            let mut stop_from = None;
             let mut level_pxs = Vec::new();
             let mut points_px = Vec::new();
             app.with_pane(cx, place, |cx, pane| {
@@ -763,6 +771,12 @@ impl DrawMotion {
                     let mid_t = (from_t + to_t) * 0.5;
                     tp_px = pane.screen_point_in_plot(cx, mid_t, tp, PLOT_EDGE_MARGIN_PX);
                     sl_px = pane.screen_point_in_plot(cx, mid_t, sl, PLOT_EDGE_MARGIN_PX);
+                    // Pulling a box out to the target leaves its stop as far on the other side.
+                    let entry = prep.a.1;
+                    let mirror = entry - (tp - entry);
+                    stop_from = Some(mirror);
+                    stop_grab_px =
+                        pane.screen_point_in_plot(cx, mid_t, mirror, PLOT_EDGE_MARGIN_PX);
                     for &lvl_price in &prep.position_extra_levels {
                         if let Some(p) =
                             pane.screen_point_in_plot(cx, mid_t, lvl_price, PLOT_EDGE_MARGIN_PX)
@@ -811,6 +825,10 @@ impl DrawMotion {
                 end_px,
                 tp_px,
                 sl_px,
+                stop_grab_px,
+                stop_from,
+                stand_in: None,
+                rest_px: None,
                 level_pxs,
                 level_idx: 0,
                 tool_px,
@@ -925,6 +943,15 @@ fn interpolated_preview(prep: &PreparedItem, t: f64) -> Drawing {
         if let Some(serde_json::Value::Array(points)) = map.get_mut("pathPoints") {
             let shown = ((points.len() as f64 * t).ceil() as usize).clamp(2, points.len().max(2));
             points.truncate(shown);
+        }
+        // A Position grows to its target with its stop mirrored, as the tool makes it.
+        if let Some((entry, tp, _, _, _)) = prep.position_legs {
+            let target = entry + (tp - entry) * t;
+            map.insert("targetPrice".into(), serde_json::json!(target));
+            map.insert(
+                "stopPrice".into(),
+                serde_json::json!(entry - (target - entry)),
+            );
         }
         // Hide label until the typing phase so text appears when typed.
         if prep.label.is_some() {

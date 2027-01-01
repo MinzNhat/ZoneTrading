@@ -221,11 +221,6 @@ impl App {
         else {
             return Err(format!("There is no workspace named {name}."));
         };
-        if !self.workspaces.can_delete(id) {
-            return Err(format!(
-                "Not deleted: {name} is still being saved. Try again in a few seconds."
-            ));
-        }
         let bearer = self.auth.bearer();
         let signed_in = bearer.is_some();
         self.workspaces.delete(cx, id, bearer);

@@ -6,6 +6,30 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.19] - 2027-01-01
+
+### Added
+- Economic calendar: a "Keep holidays" chip beside the impact chips shows every Bank Holiday whatever currencies are picked.
+- Economic calendar: the currency menu marks the picked currencies with a check.
+
+### Changed
+- News route uses the market map's spacing (6 px, 4 px when narrow), between the cards too.
+- The calendar header's count, month and filter buttons are evenly spaced; the filter's Reset button sits beside the currency menu.
+- The drawings toolbar's corner arrows are rounded to follow the button's corners.
+- Zoni grabs a position's stop at its real handle before pulling it, and walks the pointer on from where it let go instead of jumping.
+- Zoni clears many drawings faster: one marquee per tight group, quicker hops between groups, and a single trip to the bin at the end.
+- Workspace deletes wait in line behind saves and retry once after a revision clash, so deleting no longer fails while edits are still being saved.
+
+### Fixed
+- MCP `delete_workspace` always said the workspace was still being saved.
+- MCP `get_chart_context` judged a position's outcome on the chart's timeframe; it now uses 1-minute candles and reports `judged_on`.
+- MCP `update_drawing` with `alert: false` did not turn the alert off.
+- MCP accepted `alert` on drawings that cannot alert and non-true/false values; both are now refused.
+- MCP `get_chart_context` now reads back `alertMessage`.
+- MCP source `binance` quietly opened Binance Futures; it now fails and names the right source.
+- MCP rays and extended lines stopped 15 bars after the last candle unless told otherwise; they now run on.
+- MCP `get_candles` with a negative or tiny `before` returned nothing; it is now refused.
+
 ## [1.0.18] - 2027-01-01
 
 ### Added

@@ -163,6 +163,11 @@ mod dsl {
                             cur_btn := DropBtn{ width: Fit }
                             content := DropMenu{ width: 140 }
                         }
+                        cal_reset := ZtButton{
+                            height: 26 radius: 5 padding_x: 8
+                            variant: ButtonVariant.Ghost
+                            size: 11 weight: Weight.Medium
+                        }
                     }
                     cal_line2 := View{
                         width: Fill height: Fit
@@ -171,13 +176,9 @@ mod dsl {
                         imp_high := ImpactChip{}
                         imp_medium := ImpactChip{}
                         imp_low := ImpactChip{}
+                        holiday_chip := ImpactChip{}
                         View{ width: Fill height: 1 }
                         cal_count := ZtLabel{ width: Fit size: 11 tone: Tone.Muted }
-                        cal_reset := ZtButton{
-                            height: 26 radius: 5 padding_x: 8
-                            variant: ButtonVariant.Ghost
-                            size: 11 weight: Weight.Medium
-                        }
                     }
                 }
                 loader := ZtLoader{}
@@ -282,10 +283,11 @@ pub enum NewsBoardAction {
 
 impl NewsBoard {
     fn split_layout(&self, bounds: Rect) -> (Option<Rect>, Option<Rect>) {
+        // As much room around and between the cards as the market map keeps.
         let pad = if bounds.size.x < NARROW_WIDTH {
-            8.0
+            4.0
         } else {
-            12.0
+            6.0
         };
         if bounds.size.x >= SPLIT_WIDTH {
             let cal_w = (bounds.size.x * 0.30).clamp(290.0, 380.0);
@@ -835,7 +837,8 @@ impl NewsBoard {
         };
         self.paint
             .icon(cx, Icon::ListFilter, centered(button, 14.0), 1.7, ink);
-        let month = rect(button.pos.x - 28.0, button.pos.y, 24.0, 24.0);
+        // Buttons 2 px apart and the count as far from the first icon as the icons are apart.
+        let month = rect(button.pos.x - 26.0, button.pos.y, 24.0, 24.0);
         self.month_button = month;
         let over_month = self.hover_pos.is_some_and(|at| month.contains(at));
         if self.cal_month || over_month {
@@ -864,7 +867,7 @@ impl NewsBoard {
         self.paint.text(
             cx,
             &count_txt,
-            rect(month.pos.x - 40.0, header.pos.y, 34.0, 34.0),
+            rect(month.pos.x - 41.0, header.pos.y, 34.0, 34.0),
             1.0,
             (10.5, Weight::Medium, palette.muted),
         );
@@ -1152,6 +1155,8 @@ struct CalendarFilter {
     hidden: [bool; 3],
     /// Empty shows every currency.
     currencies: HashSet<String>,
+    /// Bank holidays show whatever currencies are picked.
+    holidays: bool,
 }
 
 /// Currencies offered in the calendar's menu, in the feed's codes.
@@ -1175,7 +1180,9 @@ impl CalendarFilter {
                 return false;
             }
         }
-        if !self.currencies.is_empty() && !self.currencies.contains(&event.country) {
+        let kept_holiday = self.holidays && event.impact == "Holiday";
+        if !kept_holiday && !self.currencies.is_empty() && !self.currencies.contains(&event.country)
+        {
             return false;
         }
         let query = self.query.trim().to_lowercase();
@@ -1185,7 +1192,10 @@ impl CalendarFilter {
     }
 
     fn is_default(&self) -> bool {
-        self.query.trim().is_empty() && self.hidden == [false; 3] && self.currencies.is_empty()
+        self.query.trim().is_empty()
+            && self.hidden == [false; 3]
+            && self.currencies.is_empty()
+            && !self.holidays
     }
 }
 
@@ -1404,6 +1414,16 @@ impl NewsPage {
             chip.set_text(cx, names[index]);
             chip.set_active(cx, !self.cal.hidden[index]);
         }
+        let holiday = self.view.zt_button(cx, ids!(holiday_chip));
+        holiday.set_text(
+            cx,
+            if vi {
+                "Giữ ngày nghỉ"
+            } else {
+                "Keep holidays"
+            },
+        );
+        holiday.set_active(cx, self.cal.holidays);
         let label = match self.cal.currencies.len() {
             0 if vi => "Mọi tiền tệ".to_string(),
             0 => "All currencies".to_string(),
@@ -1422,10 +1442,9 @@ impl NewsPage {
             .iter()
             .enumerate()
             .map(|(i, code)| {
-                let mut item = MenuItem::new(LiveId((i + 1) as u64), Icon::None, *code);
-                if self.cal.currencies.contains(*code) {
-                    item = item.trailing(Trailing::Check);
-                }
+                let mut item = MenuItem::new(LiveId((i + 1) as u64), Icon::None, *code)
+                    .trailing(Trailing::Check);
+                item.active = self.cal.currencies.contains(*code);
                 MenuEntry::Row(item)
             })
             .collect();
@@ -1608,6 +1627,10 @@ impl Widget for NewsPage {
                     self.cal.hidden[index] = !self.cal.hidden[index];
                     cal_changed = true;
                 }
+            }
+            if self.view.zt_button(cx, ids!(holiday_chip)).clicked(actions) {
+                self.cal.holidays = !self.cal.holidays;
+                cal_changed = true;
             }
             let cur_pop = self.view.popover(cx, ids!(cur_pop));
             if let Some(id) = cur_pop.content().zt_menu(cx, ids!(menu)).selected(actions) {
@@ -1842,6 +1865,22 @@ fn current_unix_secs() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_holidays_show_whatever_currencies_are_picked() {
+        let holiday = CalendarEvent {
+            title: "Bank Holiday".into(),
+            country: "JPY".into(),
+            impact: "Holiday".into(),
+            ..CalendarEvent::default()
+        };
+        let mut filter = CalendarFilter::default();
+        filter.currencies.insert("USD".into());
+        assert!(!filter.keeps(&holiday));
+        filter.holidays = true;
+        assert!(filter.keeps(&holiday));
+        assert!(!filter.is_default());
+    }
 
     #[test]
     fn months_shift_across_years() {
