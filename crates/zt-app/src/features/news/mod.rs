@@ -137,9 +137,9 @@ mod dsl {
                 // Close under the row above: the two rows keep the bar's own gap between them.
                 row_narrow := View{
                     visible: false
-                    width: Fill height: 29
+                    width: Fill height: 33
                     flow: Right spacing: 6
-                    margin: Inset{top: -4}
+                    margin: Inset{top: -3}
                     padding: Inset{left: 7 right: 7 bottom: 7}
                     align: Align{x: 0.0 y: 0.0}
                     search_narrow := ZtField{
@@ -297,15 +297,9 @@ pub enum NewsBoardAction {
 
 impl NewsBoard {
     fn split_layout(&self, bounds: Rect) -> (Option<Rect>, Option<Rect>) {
-        // Under the bar the room already looks a little larger than `top`, as the bar keeps
-        // some under its edge: the sides, the bottom and the gap between the cards take that
-        // larger room, so the page sits evenly in its frame.
-        let top = if bounds.size.x < NARROW_WIDTH {
-            4.0
-        } else {
-            6.0
-        };
-        let edge = top + 3.0;
+        // One margin on every side and between the cards, the same as the room under the bar.
+        let top = 6.0;
+        let edge = top;
         let height = (bounds.size.y - top - edge).max(0.0);
         if bounds.size.x >= SPLIT_WIDTH {
             let cal_w = (bounds.size.x * 0.30).clamp(290.0, 380.0);

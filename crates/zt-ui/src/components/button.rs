@@ -125,6 +125,10 @@ pub struct ZtButton {
     /// Shown as chosen, for segments and open popovers.
     #[live]
     pub active: bool,
+    /// The chosen ground is drawn by a `ZtSlideTabs` around it, which slides it between tabs:
+    /// the button itself shows only the chosen ink.
+    #[live]
+    pub slid: bool,
     #[live(true)]
     pub enabled: bool,
     #[live(true)]
@@ -189,6 +193,7 @@ impl ZtButton {
         let ink = self.tone.colour(palette);
         let veil = |amount| alpha(palette.foreground, amount);
         match self.variant {
+            ButtonVariant::Ghost if active && self.slid => (CLEAR, CLEAR, palette.accent),
             ButtonVariant::Ghost if active => (palette.accent_tint, CLEAR, palette.accent),
             ButtonVariant::Ghost if self.hover => {
                 let amount = if self.down { 0.12 } else { 0.07 };

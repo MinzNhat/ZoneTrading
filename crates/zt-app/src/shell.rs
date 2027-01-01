@@ -341,12 +341,15 @@ script_mod! {
                                             width: Fill height: Fill
                                             flow: Right spacing: 2
                                             align: Align{x: 0.0 y: 0.5}
-                                            bottom_positions := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.TrendingUp }
-                                            bottom_orders := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.Clock }
-                                            bottom_history := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.History }
-                                            bottom_journal := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.BookOpen }
-                                            bottom_replay := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.History }
-                                            bottom_stats := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted icon: IconName.BarChart }
+                                            ZtSlideTabs{
+                                                spacing: 2
+                                                bottom_positions := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.TrendingUp }
+                                                bottom_orders := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.Clock }
+                                                bottom_history := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.History }
+                                                bottom_journal := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.BookOpen }
+                                                bottom_replay := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.History }
+                                                bottom_stats := ZtButton{ height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 icon_size: 14 icon_stroke: 1.7 tone: Tone.Muted slid: true icon: IconName.BarChart }
+                                            }
                                         }
                                         ZtPanel { width: 1 height: 16 margin: Inset{left: 2 right: 2} edges: Inset{left: 1} }
                                         bottom_pnl := ZtLabel{ visible: false width: Fit height: 26 align: Align{x: 0.0 y: 0.5} size: 11 weight: Weight.Medium margin: Inset{right: 4} }

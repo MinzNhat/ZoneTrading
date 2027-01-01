@@ -80,6 +80,7 @@ mod dsl {
             icon_stroke: 1.7
             tone: Tone.Muted
             touch_margin: Inset{top: 10 bottom: 10}
+            slid: true
         }
         let Action = ZtIconButton{ tone: Tone.Foreground icon_stroke: 1.7 touch_margin: Reach }
         let Tool = ZtIconButton{ width: 32 height: 32 tone: Tone.Muted icon_size: 19 icon_stroke: 1.5 }
@@ -125,12 +126,16 @@ mod dsl {
                     surface: Surface.Card
                     edges: Inset{top: 1 right: 1 bottom: 1 left: 1}
                     radius: 6
-                    page_chart := Segment{ icon: IconName.Chart }
-                    page_market_map := Segment{ icon: IconName.Grid }
-                    page_news := Segment{ icon: IconName.Newspaper }
-                    page_portfolio := Segment{ visible: false icon: IconName.Portfolio }
-                    page_strategies := Segment{ visible: false icon: IconName.Activity }
-                    page_agent := Segment{ visible: false icon: IconName.Agent }
+                    ZtSlideTabs{
+                        spacing: 1.75
+                        radius: 4.5
+                        page_chart := Segment{ icon: IconName.Chart }
+                        page_market_map := Segment{ icon: IconName.Grid }
+                        page_news := Segment{ icon: IconName.Newspaper }
+                        page_portfolio := Segment{ visible: false icon: IconName.Portfolio }
+                        page_strategies := Segment{ visible: false icon: IconName.Activity }
+                        page_agent := Segment{ visible: false icon: IconName.Agent }
+                    }
                 }
 
                 pages := ZtPopover{
