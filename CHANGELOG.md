@@ -6,6 +6,23 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.0.22] - 2027-01-01
+
+### Fixed
+- Web: the chart's `+` pointer is drawn by the browser's own cursor, in the colour and size set in the chart settings, so it no longer trails or jumps behind the mouse, over the chart, its panes or the drawing toolbar (new SDK patch `makepad-web-system-crosshair.patch`). The Windows app still paints it itself.
+- Web: a text cut with an ellipsis is measured a few times and remembered instead of letter by letter on every frame, so the News page, the economic calendar and other long lists scroll without stutter.
+- Phones and tablets, in the browser too: holding a finger still on the chart shows the crosshair with its price and time, and moving the finger moves it.
+- Footprint: a chart read again (a new interval, a connector back online) asks again for the footprints it was waiting for instead of leaving those candles empty; a busy or slow source is asked again after five seconds without using up a retry; a connector's MT5 footprints go two at a time.
+- Connector: footprint and replay-tick reads, which MT5 may take seconds to answer far back, have places of their own, and the prices and sign of life sent to the apps never wait behind any read, so a deep footprint load no longer drops the connector's link.
+- The first point of a new drawing no longer shows a dot under the pointer; the crosshair, and the loupe on small screens, show where it goes.
+- A Fibonacci extension shows its levels only once the third point is being placed; while the second is placed only its trend line shows.
+- The info line's numbers sit together on one card.
+- While the Liquidity Heatmap's order-book column is resized, the crosshair follows the pointer.
+- Opening the chart from the landing page's launch no longer shows a second loading picture: the app downloads during the launch and the screen stays on its dark candle until the chart shows.
+
+### Changed
+- A divider separates the Indicators button from the drawing tools button in the chart bar (not on phones).
+
 ## [1.0.21] - 2027-01-01
 
 ### Fixed

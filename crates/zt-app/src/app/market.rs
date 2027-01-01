@@ -52,6 +52,8 @@ impl App {
                 MarketEvent::FootprintFailed(bar_time) => {
                     chart.footprint_failed(bar_time);
                 }
+                MarketEvent::FootprintDropped(bar_time) => chart.footprint_dropped(bar_time),
+                MarketEvent::FootprintBusy(bar_time) => chart.footprint_busy(bar_time),
                 MarketEvent::HeatmapDepth { time_secs, levels } => {
                     chart.record_heatmap_depth(cx, time_secs, &levels);
                 }

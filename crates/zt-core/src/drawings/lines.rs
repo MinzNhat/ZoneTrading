@@ -8,7 +8,6 @@ use super::{
 };
 
 const BOTH: [TimeKey; 2] = [TimeKey::First, TimeKey::Second];
-const CENTRED: (Align, Align) = (Align::Middle, Align::Middle);
 
 fn ends(b: &Builder<'_, '_>) -> Option<(Pt, Pt)> {
     Some((b.anchor(TimeKey::First)?, b.anchor(TimeKey::Second)?))
@@ -685,20 +684,20 @@ pub fn info(b: &mut Builder<'_, '_>, turned: bool) -> Option<()> {
             // It stands at the angle itself.
             lines.pop();
         }
-        let count = lines.len() as f64;
-        let place = b
-            .option_word("statsPosition")
-            .unwrap_or("right")
-            .to_string();
-        for (index, line) in lines.iter().enumerate() {
-            let index = index as f64;
-            let spread = (index - (count - 1.0) * 0.5) * 22.0;
-            let (at, align) = match place.as_str() {
-                "left" => (from.moved(-10.0, spread), (Align::End, Align::Middle)),
-                "center" => (from.middle(to).moved(0.0, 18.0 + index * 22.0), CENTRED),
-                _ => (to.moved(10.0, spread), (Align::Start, Align::Middle)),
+        if !lines.is_empty() {
+            // One card holds every number, as the trend line's stats do, rather than a
+            // stack of boxes of different widths.
+            let text = lines.join("\n");
+            let place = b.option_word("statsPosition").unwrap_or("right");
+            let (at, align) = match place {
+                "left" => (from.moved(-10.0, 0.0), (Align::End, Align::Middle)),
+                "center" => (
+                    from.middle(to).moved(0.0, 18.0),
+                    (Align::Middle, Align::Start),
+                ),
+                _ => (to.moved(10.0, 0.0), (Align::Start, Align::Middle)),
             };
-            b.plate(line, at, align, 11.0, b.drawing.ink());
+            b.plate(&text, at, align, 11.0, b.drawing.ink());
         }
     }
     if b.option("middlePoint", false) {

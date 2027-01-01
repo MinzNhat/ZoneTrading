@@ -1,7 +1,7 @@
 //! What is written over the candles: the corner with the prices of a candle, the labels at the
 //! price axis with the time left, and the crosshair.
 use super::{
-    gestures::Gesture,
+    gestures::{Gesture, OWN_POINTER},
     paint::{color, decimals_of, side, Pixels, Style},
     theme_colour, CandleChart, AXIS_TEXT, PRICE_AXIS, TIME_AXIS, ZONE_WIDTH,
 };
@@ -384,6 +384,18 @@ impl CandleChart {
 
     /// Only the small center `+` pointer, drawn ON TOP of floating tables and popups.
     pub(super) fn paint_crosshair_pointer(&mut self, cx: &mut Cx2d, style: &Style) {
+        if OWN_POINTER != MouseCursor::Hidden {
+            // The browser draws the same pointer, in the colour and size of the settings.
+            #[cfg(target_arch = "wasm32")]
+            {
+                let look = &style.look;
+                let colour = look.pointer.map_or(self.palette.foreground, rgb);
+                let css = pointer_css(colour, look.pointer_size);
+                makepad_widgets::makepad_platform::os::web::from_wasm::set_crosshair_css(&css);
+            }
+            let _ = (cx, style);
+            return;
+        }
         let look = &style.look;
         let Some((x, y)) = self.pointed() else {
             return;
@@ -405,6 +417,9 @@ impl CandleChart {
 
     /// The same small pointer over an indicator pane.
     pub(super) fn paint_pane_pointer(&mut self, cx: &mut Cx2d, style: &Style) {
+        if OWN_POINTER != MouseCursor::Hidden {
+            return;
+        }
         let Some(at) = self.crosshair else {
             return;
         };
@@ -692,6 +707,28 @@ impl CandleChart {
     }
 }
 
+/// A CSS cursor of the chart's small `+`: thin lines of `colour`, `size` points long.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn pointer_css(colour: Rgba, size: f64) -> String {
+    // An odd size puts the lines on whole pixels, with the hot spot in the middle.
+    let size = (size.round() as i64).clamp(5, 63) | 1;
+    let half = size as f64 / 2.0;
+    let hot = size / 2;
+    let byte = |part: f32| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let hex = format!(
+        "%23{:02x}{:02x}{:02x}",
+        byte(colour[0]),
+        byte(colour[1]),
+        byte(colour[2])
+    );
+    let opacity = colour[3].clamp(0.0, 1.0);
+    format!(
+        "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{size}' \
+         height='{size}'%3E%3Cpath d='M{half} 0v{size}M0 {half}h{size}' stroke='{hex}' \
+         stroke-opacity='{opacity}'/%3E%3C/svg%3E\") {hot} {hot}, crosshair"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::grouped;
@@ -701,5 +738,14 @@ mod tests {
         assert_eq!(grouped(1_234_567.5), "1,234,567.5");
         assert_eq!(grouped(100.0), "100");
         assert_eq!(grouped(0.125), "0.125");
+    }
+
+    #[test]
+    fn pointer_css_draws_the_settings_plus_centred_on_whole_pixels() {
+        let css = super::pointer_css([1.0, 0.0, 0.5, 1.0], 12.0);
+        assert!(css.contains("width='13'"));
+        assert!(css.contains("%23ff0080"));
+        assert!(css.contains("M6.5 0v13M0 6.5h13"));
+        assert!(css.ends_with(") 6 6, crosshair"));
     }
 }

@@ -33,6 +33,7 @@
     "makepad-web-file-picker-cancel.patch",
     "makepad-android-socket-concurrency.patch",
     "makepad-android-wrapper-workspace.patch",
-    "makepad-web-smooth-wheel.patch"
+    "makepad-web-smooth-wheel.patch",
+    "makepad-web-system-crosshair.patch"
   ]
 }

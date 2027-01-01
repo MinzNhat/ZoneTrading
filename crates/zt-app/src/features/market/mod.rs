@@ -83,6 +83,10 @@ pub enum MarketEvent {
     },
     /// A footprint bar fetch failed so the chart may retry it later.
     FootprintFailed(i64),
+    /// A footprint bar fetch was called off (the chart read again): ask it again, no retry lost.
+    FootprintDropped(i64),
+    /// The source was busy or slow for a footprint bar: asked again after a pause.
+    FootprintBusy(i64),
     /// Live order-book depth snapshot for the Liquidity Heatmap (`(price, volume, is_ask)`).
     HeatmapDepth {
         time_secs: i64,
@@ -895,14 +899,28 @@ impl MarketController {
                     Ask::Symbols | Ask::Sources | Ask::Replay(_) | Ask::Side | Ask::Prefetch(_)
                 )
         };
-        self.queue.retain(|(asker, ask, _)| stays(*asker, *ask));
+        let mut dropped = Vec::new();
+        self.queue.retain(|(asker, ask, _)| {
+            let kept = stays(*asker, *ask);
+            if let (false, Ask::Footprint(bar_time)) = (kept, ask) {
+                dropped.push(*bar_time);
+            }
+            kept
+        });
         let running = std::mem::take(&mut self.running);
         for (call, asker, ask) in running {
             if stays(asker, ask) {
                 self.running.push((call, asker, ask));
             } else {
+                if let Ask::Footprint(bar_time) = ask {
+                    dropped.push(bar_time);
+                }
                 self.core.cancel(cx, call);
             }
+        }
+        // The chart took these as asked; it asks again for whatever it still shows.
+        for bar_time in dropped {
+            self.tell(place, MarketEvent::FootprintDropped(bar_time));
         }
         let wanted = self.feeds[place].wanted.clone();
         let was = self.feeds[place].open.clone();
@@ -1025,7 +1043,12 @@ impl MarketController {
                         self.no_footprint.push(symbol);
                     }
                 }
-                self.tell(place, MarketEvent::FootprintFailed(bar_time));
+                // A busy or slow source is asked again later; only a real failure counts.
+                let event = match status {
+                    None | Some(429 | 502 | 503 | 504) => MarketEvent::FootprintBusy(bar_time),
+                    _ => MarketEvent::FootprintFailed(bar_time),
+                };
+                self.tell(place, event);
                 return;
             }
             Ask::HeatmapDepth => return,
@@ -1321,7 +1344,10 @@ impl MarketController {
             .asks()
             .filter(|(asker, ask)| *asker == place && matches!(ask, Ask::Footprint(_)))
             .count();
-        let cap = if direct_feed::binance_symbol(symbol).is_some() {
+        // Binance, and a connector reading ticks on the user's PC, take two at a time; a
+        // footprint deep in the past can take MT5 seconds, and more would crowd its prices out.
+        let one_pc = direct_feed::connector_symbol(symbol).is_some();
+        let cap = if direct_feed::binance_symbol(symbol).is_some() || one_pc {
             2
         } else {
             4

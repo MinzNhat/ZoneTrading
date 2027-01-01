@@ -36,6 +36,8 @@ const CACHE_CAP: usize = 512;
 const LIVE_REFRESH_SECS: f64 = 3.0;
 const RETRY_COOLDOWN_SECS: f64 = 1.5;
 const MAX_RETRIES: u8 = 2;
+/// A footprint the source was too busy for is asked again after this many seconds.
+const BUSY_WAIT_SECS: f64 = 5.0;
 const IMBALANCE_RATIO_PCT: f64 = 300.0;
 const WINDOW_NEIGHBORS: usize = 3;
 const WINDOW_ROWS: usize = 14;
@@ -96,6 +98,15 @@ impl FootprintCache {
         }
     }
 
+    /// Asked again after `BUSY_WAIT_SECS`, without using up one of its tries.
+    pub fn mark_busy(&mut self, bar_time: i64) {
+        self.requested.remove(&bar_time);
+        self.retries.entry(bar_time).or_insert(0);
+        // The cooldown counts from here: set ahead so the pause is the longer busy one.
+        let ahead = BUSY_WAIT_SECS - RETRY_COOLDOWN_SECS;
+        self.failed_at.insert(bar_time, Cx::monotonic_now() + ahead);
+    }
+
     pub fn mark_failed(&mut self, bar_time: i64) {
         self.requested.remove(&bar_time);
         let count = self.retries.entry(bar_time).or_insert(0);
@@ -153,6 +164,14 @@ impl CandleChart {
 
     pub fn footprint_failed(&mut self, bar_time: i64) {
         self.footprints.mark_failed(bar_time);
+    }
+
+    pub fn footprint_dropped(&mut self, bar_time: i64) {
+        self.footprints.requested.remove(&bar_time);
+    }
+
+    pub fn footprint_busy(&mut self, bar_time: i64) {
+        self.footprints.mark_busy(bar_time);
     }
 
     /// Fixed fine base step used when fetching from Core so every cached candle has the exact
@@ -1139,6 +1158,9 @@ impl CandleChart {
             match event {
                 Event::MouseMove(m) => {
                     cx.set_cursor(MouseCursor::ColResize);
+                    // The crosshair follows the pointer while the column is resized, as it
+                    // does on an indicator pane's edge.
+                    self.crosshair = Some(m.abs);
                     let max_w = (plot.size.x * 0.45).clamp(112.0, 280.0);
                     self.heatmap_dom_width = (start_w + (start_x - m.abs.x)).clamp(76.0, max_w);
                     self.redraw(cx);

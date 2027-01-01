@@ -112,7 +112,7 @@ script_mod! {
 }
 
 /// Which face of the font text is drawn in.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Script, ScriptHook)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Script, ScriptHook)]
 pub enum Weight {
     /// Regular.
     #[pick]
@@ -183,7 +183,16 @@ pub struct Painter {
     rotated_regular: DrawRotatedText,
     #[live]
     rotated_semibold: DrawRotatedText,
+    /// Texts cut to fit a width, as found: a list scrolling draws the same cuts every frame.
+    #[rust]
+    cuts: std::collections::HashMap<CutKey, (String, Vec2d)>,
 }
+
+/// A text, its size and face in hundredths of a pixel, and the width it was cut to.
+type CutKey = (String, u32, Weight, u32);
+
+/// The most cuts kept before they are all forgotten and found again.
+const MOST_CUTS: usize = 2048;
 
 /// A rectangle at `x`, `y` of this size, in pixels.
 pub fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
@@ -381,15 +390,11 @@ impl Painter {
         let mut size = self.measure(cx, text, px, weight);
         let mut shown = std::borrow::Cow::Borrowed(text);
         if size.x > at.size.x + 0.5 {
-            let mut cut = text.to_string();
-            while size.x > at.size.x && cut.pop().is_some() {
-                let candidate = format!("{}…", cut.trim_end());
-                size = self.measure(cx, &candidate, px, weight);
-                shown = candidate.into();
-            }
-            if cut.is_empty() {
+            let Some((cut, cut_size)) = self.cut_to_fit(cx, text, at.size.x, px, weight) else {
                 return;
-            }
+            };
+            size = cut_size;
+            shown = cut.into();
         }
         if size.x <= 0.0 {
             return;
@@ -410,6 +415,49 @@ impl Painter {
         }
         font.color = vec(colour);
         font.draw_abs(cx, pos, &shown);
+    }
+
+    /// The longest start of `text` with an ellipsis that fits in `room`, and its size; none
+    /// when not even one letter fits. Found in a few measures and remembered.
+    fn cut_to_fit(
+        &mut self,
+        cx: &mut Cx2d<'_, '_>,
+        text: &str,
+        room: f64,
+        px: f64,
+        weight: Weight,
+    ) -> Option<(String, Vec2d)> {
+        let key = (
+            text.to_string(),
+            (px * 100.0).round() as u32,
+            weight,
+            (room * 2.0).floor().max(0.0) as u32,
+        );
+        if let Some(found) = self.cuts.get(&key) {
+            return (!found.0.is_empty()).then(|| found.clone());
+        }
+        let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).skip(1).collect();
+        let shorter = |count: usize| format!("{}…", text[..ends[count - 1]].trim_end());
+        // How many letters stay: the most that still fit, by halves.
+        let (mut low, mut high) = (0, ends.len());
+        let mut best = None;
+        while low < high {
+            let middle = (low + high).div_ceil(2);
+            let candidate = shorter(middle);
+            let size = self.measure(cx, &candidate, px, weight);
+            if size.x <= room {
+                best = Some((candidate, size));
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        if self.cuts.len() >= MOST_CUTS {
+            self.cuts.clear();
+        }
+        let kept = best.clone().unwrap_or((String::new(), Vec2d::default()));
+        self.cuts.insert(key, kept);
+        best
     }
 
     /// One line of text rotated by `angle` radians around `pivot`.

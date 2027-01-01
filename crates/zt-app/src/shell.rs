@@ -156,6 +156,7 @@ script_mod! {
                                         bar_line := ZtPanel { width: 1 height: 16 margin: Inset{left: 4 right: 4} edges: Inset{left: 1} }
                                         kind_pick := MenuPicker {}
                                         indicator_menu := IndicatorMenu {}
+                                        tools_line := ZtPanel { width: 1 height: 16 margin: Inset{left: 4 right: 4} edges: Inset{left: 1} }
                                         drawing_tools := DrawingTools {}
                                         replay_line := ZtPanel { width: 1 height: 16 margin: Inset{left: 6 right: 6} edges: Inset{left: 1} }
                                         replay_open := ZtButton{ height: 24 radius: 5 padding_x: 7 size: 11 icon: IconName.StepBack icon_size: 16 icon_stroke: 1.6 tone: Tone.Muted }

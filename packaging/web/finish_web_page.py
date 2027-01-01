@@ -19,6 +19,8 @@ HERE = Path(__file__).resolve().parent
 OSS_ROOT = HERE.parents[1]
 GROUND = "#111113"
 LOADER_GROUND = "#080808"
+# The landing page's launch ends on its dark candle (INK in its launch/constants.js).
+LAUNCH_GROUND = "#0b0d10"
 MARK = "zonetrading-page"
 APP_RESOURCES = OSS_ROOT / "crates" / "zt-app" / "resources"
 ICONS = APP_RESOURCES / "web"
@@ -87,6 +89,8 @@ def finish_dir(folder: Path) -> None:
             }}
             #zt-loader canvas {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
             #zt-loader[data-leaving] {{ opacity: 0; pointer-events: none; }}
+            #zt-loader[data-plain] {{ background: {LAUNCH_GROUND}; }}
+            #zt-loader[data-plain] canvas {{ display: none; }}
             #zt-loader button {{
                 border: 0; border-radius: 6px; padding: 9px 18px; cursor: pointer;
                 background: #006fee; color: #fff; font: inherit;

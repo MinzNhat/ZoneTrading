@@ -27,6 +27,12 @@ AT_ONCE = 6
 # Orders get their own places: six chart reads in flight must not hold a trade back, and
 # quick presses go out together (MT5's fast EA sends them side by side).
 TRADES_AT_ONCE = 24
+# Footprints and replay ticks read MT5's tick history, which can take seconds far back: they
+# get places of their own, so chart reads never wait behind them.
+TICK_READS_AT_ONCE = 2
+# The prices and the account pushed to the apps, and the sign of life, never wait behind any
+# read: apps take a connector that stops speaking as gone.
+PUSHES_AT_ONCE = 2
 ACCOUNT = ("login", "server", "company", "currency", "tradeMode", "tradingAllowed")
 # While an app watches (a host that relays sockets says what), prices and the account are
 # read here this often and sent only when they changed, with a sign of life when nothing
@@ -155,6 +161,8 @@ class Agent:
         self._role = role
         self._slots = asyncio.Semaphore(AT_ONCE)
         self._trade_slots = asyncio.Semaphore(TRADES_AT_ONCE)
+        self._tick_slots = asyncio.Semaphore(TICK_READS_AT_ONCE)
+        self._push_slots = asyncio.Semaphore(PUSHES_AT_ONCE)
         self._failures = 0
         self._watch: dict[str, Any] = {"ticks": [], "state": False}
         self._pushing: asyncio.Task[None] | None = None
@@ -296,7 +304,7 @@ class Agent:
                     wanted.append(("state", ""))
                 for kind, symbol in wanted:
                     path = f"market/tick/{symbol}" if kind == "tick" else "mt5/state"
-                    code, answer = await self._ask("GET", path, [], b"")
+                    code, answer = await self._ask("GET", path, [], b"", push=True)
                     key = f"{kind}:{symbol}"
                     if code != 200 or sent.get(key) == answer:
                         continue
@@ -318,14 +326,22 @@ class Agent:
         except ConnectionClosed:
             return
 
-    async def _ask(self, method, path, query, body) -> tuple[int, bytes]:
+    async def _ask(self, method, path, query, body, push=False) -> tuple[int, bytes]:
         try:
-            slots = self._trade_slots if path == "mt5/trade" else self._slots
-            async with slots:
+            async with self._slots_for(path, push):
                 return await self._core.ask(method, path, query, body)
         except Exception as error:
             logger.warning("Request failed: %s", type(error).__name__)
             return _refusal(500, "connector_failed")
+
+    def _slots_for(self, path: str, push: bool) -> asyncio.Semaphore:
+        if push:
+            return self._push_slots
+        if path == "mt5/trade":
+            return self._trade_slots
+        if path.startswith(("mt5/footprint/", "mt5/replay-tick")):
+            return self._tick_slots
+        return self._slots
 
     async def _tell_status(self, socket: Any) -> None:
         previous = None

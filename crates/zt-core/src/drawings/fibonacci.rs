@@ -301,6 +301,19 @@ pub fn draw(b: &mut Builder<'_, '_>) -> Option<()> {
         _ => None,
     };
     let fib = Fib::of(b.drawing);
+    if b.drawing.kind() == Kind::Extension && third.is_none() {
+        // While the second point is being placed only the trend shows; the levels come
+        // once the third point is being looked for.
+        if let Some((colour, width, dash)) = fib.trend {
+            let pen = Pen {
+                colour,
+                width,
+                dash,
+            };
+            b.trace(&[from, to], pen, true);
+        }
+        return Some(());
+    }
     let levels = fib.levels(b.plane);
     let (one, other) = third.map_or((from, to), |third| (to, third));
     let reach = b.drawing.reach();

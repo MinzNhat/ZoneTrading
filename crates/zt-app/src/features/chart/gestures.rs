@@ -8,6 +8,20 @@ use makepad_widgets::*;
 use zt_core::drawings::Cursor;
 use zt_core::layout::viewport::PriceScale;
 
+/// The cursor over the candles and the panes. Natively the chart paints its own small pointer
+/// and hides the system one; a browser shows canvas frames a frame or two after the mouse
+/// moved, so there the system cursor draws the cross and never trails the mouse.
+pub(super) const OWN_POINTER: MouseCursor = if cfg!(target_arch = "wasm32") {
+    MouseCursor::Crosshair
+} else {
+    MouseCursor::Hidden
+};
+
+/// How long a finger rests on the plot before the crosshair shows, in seconds.
+const HOLD_SECS: f64 = 0.45;
+/// How far a held finger may drift and still bring up the crosshair, in points.
+const HOLD_SLOP: f64 = 8.0;
+
 /// A glide starts only when the finger still moved this fast at release (points a second).
 const COAST_MIN_PACE: f64 = 350.0;
 /// The fastest a glide starts.
@@ -204,7 +218,7 @@ impl CandleChart {
         cx.set_cursor(match self.hand {
             Cursor::Hand => MouseCursor::Hand,
             Cursor::Grabbing => MouseCursor::Grabbing,
-            Cursor::Free if own => MouseCursor::Hidden,
+            Cursor::Free if own => OWN_POINTER,
             Cursor::Free => MouseCursor::Crosshair,
         });
     }
@@ -268,10 +282,8 @@ impl CandleChart {
             Hit::FingerDown(finger) => self.handle_finger_down(cx, finger),
             Hit::FingerMove(finger) => self.handle_finger_move(cx, finger),
             Hit::FingerLongPress(finger) => {
-                let pans = matches!(self.gesture, Gesture::Pan { .. });
-                if finger.device.is_touch() && pans {
-                    self.gesture = Gesture::Crosshair;
-                    self.crosshair = Some(finger.abs);
+                if finger.device.is_touch() {
+                    self.begin_touch_crosshair(cx, finger.abs);
                 }
                 true
             }
@@ -395,7 +407,13 @@ impl CandleChart {
                 cx.fingers.mark_press_as_keeping_key_focus(finger.digit_id);
                 self.gesture = Gesture::Draw;
             }
-            Part::Plot | Part::Panes => self.gesture = Gesture::Pan { last: finger.abs },
+            Part::Plot | Part::Panes => {
+                self.gesture = Gesture::Pan { last: finger.abs };
+                if finger.device.is_touch() {
+                    let timer = cx.start_timeout(HOLD_SECS);
+                    self.hold = Some((timer, finger.abs));
+                }
+            }
             Part::PaneEdge(_) if finger.tap_count == 2 => {
                 self.studies.reset_room();
                 self.gesture = Gesture::None;
@@ -428,8 +446,30 @@ impl CandleChart {
         true
     }
 
+    /// A finger held still on the plot shows the crosshair, with the price and the time, and
+    /// moves it from then on, as a phone trading app does.
+    pub(super) fn begin_touch_crosshair(&mut self, cx: &mut Cx, at: DVec2) {
+        if let Some((timer, _)) = self.hold.take() {
+            cx.stop_timer(timer);
+        }
+        if !matches!(self.gesture, Gesture::Pan { .. }) {
+            return;
+        }
+        self.coast = None;
+        self.gesture = Gesture::Crosshair;
+        self.crosshair = Some(at);
+        self.redraw(cx);
+    }
+
     /// Handles pointer movement for active pan, draw, crosshair, axis, and pane gestures.
     fn handle_finger_move(&mut self, cx: &mut Cx, finger: FingerMoveEvent) -> bool {
+        // A finger that moves away pans: it is no longer held for the crosshair.
+        if let Some((timer, from)) = self.hold {
+            if (finger.abs - from).length() > HOLD_SLOP {
+                cx.stop_timer(timer);
+                self.hold = None;
+            }
+        }
         match &mut self.gesture {
             Gesture::Pan { last } => {
                 let moved = finger.abs - std::mem::replace(last, finger.abs);
@@ -510,6 +550,9 @@ impl CandleChart {
 
     /// Finishes an active drag or drawing gesture when the pointer releases.
     fn handle_finger_up(&mut self, cx: &mut Cx, finger: FingerUpEvent) -> bool {
+        if let Some((timer, _)) = self.hold.take() {
+            cx.stop_timer(timer);
+        }
         if matches!(self.gesture, Gesture::PaneEdge { .. }) {
             self.edge_lit = None;
             self.area.redraw(cx);
@@ -578,7 +621,7 @@ impl CandleChart {
             Part::Prices => cx.set_cursor(MouseCursor::NsResize),
             Part::Times => cx.set_cursor(MouseCursor::EwResize),
             // The chart draws the same small pointer as over the candles.
-            Part::Panes => cx.set_cursor(MouseCursor::Hidden),
+            Part::Panes => cx.set_cursor(OWN_POINTER),
             Part::PaneEdge(_) | Part::PaneAxis(_) => cx.set_cursor(MouseCursor::NsResize),
             Part::Plot if self.plus.is_some_and(|plus| plus.contains(finger.abs)) => {
                 self.on_plus = true;
@@ -616,7 +659,10 @@ impl CandleChart {
             cx.set_cursor(MouseCursor::Hidden);
             return true;
         }
-        if cx.mouse_cursor() == MouseCursor::Hidden {
+        if matches!(
+            cx.mouse_cursor(),
+            MouseCursor::Hidden | MouseCursor::Crosshair
+        ) {
             cx.set_cursor(MouseCursor::Default);
         }
         self.crosshair = None;

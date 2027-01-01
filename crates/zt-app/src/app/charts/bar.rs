@@ -137,6 +137,7 @@ impl App {
             (ids!(bar_line), alone),
             (ids!(kind_pick), alone),
             (ids!(indicator_menu), alone),
+            (ids!(tools_line), alone && !narrow),
             (ids!(interval_pick), narrow),
             (ids!(arrangement), !narrow),
         ] {
