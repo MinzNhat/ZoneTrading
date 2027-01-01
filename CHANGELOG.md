@@ -6,11 +6,16 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
-## [Unreleased]
-
 ### Fixed
+- Lots: each symbol remembers the volume it was last set or traded with, as MT5 mobile does, and a symbol not used yet starts from the latest. Opening the order panel no longer puts the volume back to 0.01, and the order panel and the quick Buy/Sell bar always show the same number: a change in either reaches the other.
+- Drawing tools menu on a phone: it took up to five seconds to open the first time, because every icon was worked out pixel by pixel against every line of it. Each line now only touches the pixels around it; the icons are the same to the pixel and the menu opens in about a tenth of the time.
+- Chart on a touch screen: a flick glides on for longer, with its speed taken from when each move was made rather than when the app got to it, and while a finger pans or the chart glides the price scale eases to the new bars instead of jumping.
+- Binance charts: the order book's changes come only while a liquidity heatmap shows the symbol, so a phone no longer reads one or two books a second it does not use.
 - Pine on the Windows app: a script that trips an internal error stops alone and shows a problem, instead of stopping the background thread that runs every script. If that thread is ever gone, the chart notices and starts a new one, where Pine indicators used to stay frozen until the app was reopened.
 - Admin tray: reading its labels no longer fails when another thread stopped while it held them.
+
+### Changed
+- The bottom panel's bulk button reads "Bulk close" ("Đóng hàng loạt"), or "Bulk cancel" ("Huỷ hàng loạt") on the orders tab, with a list icon and an arrow, so it says that it acts on many and that a choice comes first.
 
 ## [1.0.24] - 2027-01-01
 

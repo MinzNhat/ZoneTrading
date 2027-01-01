@@ -232,6 +232,11 @@ impl CandleChart {
                 || self.look.as_ref().is_some_and(|l| l.heatmap.show))
     }
 
+    /// A live liquidity heatmap shows: the book's changes are wanted from the stream.
+    pub fn wants_book_changes(&self) -> bool {
+        self.heatmap_active() && self.replay.is_none()
+    }
+
     /// Visible bars whose footprint profile should be fetched from Core.
     pub fn wanted_footprints(&mut self) -> Vec<(i64, i64, f64)> {
         if !self.footprint_active()

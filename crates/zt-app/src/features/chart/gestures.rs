@@ -28,10 +28,12 @@ const COAST_MIN_PACE: f64 = 350.0;
 const COAST_MAX_PACE: f64 = 6000.0;
 /// A glide ends below this speed.
 const COAST_STOP_PACE: f64 = 25.0;
-/// How fast a glide slows (per second, exponential).
-const COAST_FRICTION: f64 = 4.0;
+/// How fast a glide slows (per second, exponential): about as long as a phone list glides.
+const COAST_FRICTION: f64 = 2.8;
 /// A finger that held still this long before letting go does not glide.
 const COAST_STALE: f64 = 0.08;
+/// The moves the speed at release is worked out from, in seconds.
+const PACE_WINDOW: f64 = 0.1;
 /// How fast the wheel zoom still to go runs out, in seconds: about 95% of a notch lands within
 /// three of these, whatever the frame rate.
 /// The browser already glides each notch over a few frames, and gliding it twice made the web
@@ -371,7 +373,7 @@ impl CandleChart {
     fn handle_finger_down(&mut self, cx: &mut Cx, finger: FingerDownEvent) -> bool {
         // A touch stops a glide where it is.
         self.coast = None;
-        self.pan_pace = None;
+        self.pan_pace.clear();
         // The keys of the chart work again, wherever the keyboard was.
         cx.set_key_focus(self.area);
         if finger.device.is_touch() {
@@ -481,7 +483,10 @@ impl CandleChart {
                 let moved = finger.abs - std::mem::replace(last, finger.abs);
                 self.pan(moved);
                 if finger.device.is_touch() {
-                    self.track_pace(moved.x);
+                    self.track_pace(finger.time, moved.x);
+                    // A finger's pan brings bars in and out of view every few points: the
+                    // fitted prices glide to them rather than jump, as on phone trading apps.
+                    self.scale_easing = true;
                 }
                 if cfg!(target_os = "android") {
                     cx.set_cursor(MouseCursor::Hidden);
@@ -572,9 +577,9 @@ impl CandleChart {
         }
         let panned = matches!(self.gesture, Gesture::Pan { .. });
         if panned && finger.device.is_touch() {
-            self.start_coast(cx);
+            self.start_coast(cx, finger.time);
         }
-        self.pan_pace = None;
+        self.pan_pace.clear();
         let drew = std::mem::take(&mut self.gesture) == Gesture::Draw;
         if drew {
             self.release_board(
@@ -707,33 +712,46 @@ impl CandleChart {
         {
             self.view.pan(middle - last_middle, self.candles.len());
             self.zoom_at(middle, distance / last_distance);
+            self.scale_easing = true;
         }
         self.crosshair = None;
         self.gesture = Gesture::Pinch { middle, distance };
         true
     }
 
-    /// Follows how fast a finger pans, smoothed over its last moves.
-    fn track_pace(&mut self, dx: f64) {
-        let now = Cx::time_now();
-        let pace = match self.pan_pace {
-            Some((at, pace)) if now > at => {
-                let step = dx / (now - at).max(1.0 / 240.0);
-                pace * 0.6 + step * 0.4
-            }
-            Some((_, pace)) => pace,
-            None => 0.0,
-        };
-        self.pan_pace = Some((now, pace));
+    /// Keeps a finger's moves of the last moment, by when each happened. Browsers hand
+    /// several moves to one frame, so the time the move was made is what counts.
+    fn track_pace(&mut self, at: f64, dx: f64) {
+        self.pan_pace.push((at, dx));
+        let last = at;
+        self.pan_pace
+            .retain(|(when, _)| last - *when <= PACE_WINDOW * 2.0);
+    }
+
+    /// How fast the finger moved over its last moves, in points a second.
+    fn pace(&self, up: f64) -> Option<f64> {
+        let &(last, _) = self.pan_pace.last()?;
+        if up - last >= COAST_STALE {
+            return None;
+        }
+        let recent: Vec<_> = self
+            .pan_pace
+            .iter()
+            .filter(|(when, _)| last - *when <= PACE_WINDOW)
+            .collect();
+        let first = recent.first()?.0;
+        // The first move only marks the start of the span; the distance is after it.
+        let moved: f64 = recent.iter().skip(1).map(|(_, dx)| dx).sum();
+        let span = last - first;
+        (span >= 0.016).then(|| moved / span)
     }
 
     /// A finger let go while it still moved fast: the chart glides on and slows down.
-    fn start_coast(&mut self, cx: &mut Cx) {
-        let Some((at, pace)) = self.pan_pace else {
+    fn start_coast(&mut self, cx: &mut Cx, up: f64) {
+        let Some(pace) = self.pace(up) else {
             return;
         };
-        let fresh = Cx::time_now() - at < COAST_STALE;
-        if fresh && pace.abs() >= COAST_MIN_PACE {
+        if pace.abs() >= COAST_MIN_PACE {
             self.coast = Some((
                 pace.clamp(-COAST_MAX_PACE, COAST_MAX_PACE),
                 Cx::time_now(),
@@ -749,6 +767,7 @@ impl CandleChart {
                 let now = Cx::time_now();
                 let dt = (now - last).clamp(0.0, 0.05);
                 self.view.pan(pace * dt, self.candles.len());
+                self.scale_easing = true;
                 let pace = pace * (-COAST_FRICTION * dt).exp();
                 self.coast =
                     (pace.abs() >= COAST_STOP_PACE).then(|| (pace, now, cx.new_next_frame()));

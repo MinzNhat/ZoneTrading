@@ -409,6 +409,8 @@ pub enum TicketAction {
     ClusterLevel(bool, bool, f64),
     /// User toggled one-click trading (persisted per account).
     OneClick(bool),
+    /// The volume field settled on a new number of lots.
+    Lots(f64),
     #[default]
     None,
 }
@@ -499,6 +501,10 @@ pub struct TradeTicket {
     symbol: String,
     #[rust]
     started: bool,
+    /// The volume the app last gave or heard, so the first show keeps it and a
+    /// change is told only once.
+    #[rust]
+    told_lots: f64,
     #[rust]
     side: Side,
     /// Market and pending orders go at the first press, without the review.

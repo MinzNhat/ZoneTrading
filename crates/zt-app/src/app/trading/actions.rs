@@ -33,17 +33,40 @@ impl App {
     }
 
     pub(in crate::app) fn save_lots(&mut self, cx: &mut Cx, lots: f64) {
+        if self.remember_lots(cx, lots) {
+            self.ui
+                .trade_ticket(cx, ids!(trade_ticket))
+                .set_lots(cx, self.desk.quick_trade_lots);
+        }
+    }
+
+    /// Keeps a volume for the symbol on screen and the quick bar, without writing it
+    /// back into the ticket it may have come from while being typed.
+    pub(in crate::app) fn remember_lots(&mut self, cx: &mut Cx, lots: f64) -> bool {
         if !lots.is_finite() || lots <= 0.0 {
-            return;
+            return false;
         }
         let rounded = (lots * 100.0).round() / 100.0;
         self.desk.quick_trade_lots = rounded;
-        self.ui
-            .trade_ticket(cx, ids!(trade_ticket))
-            .set_lots(cx, rounded);
-        if let Ok(bytes) = serde_json::to_vec(&rounded) {
+        let symbol = self.desk.lots_symbol.clone();
+        if self.desk.lot_book.lots(&symbol) != rounded || self.desk.lot_book.last != rounded {
+            self.desk.lot_book.remember(&symbol, rounded);
+            let bytes = self.desk.lot_book.write();
             self.desk.lot_store.save(cx, &bytes);
         }
+        true
+    }
+
+    /// Another symbol on screen brings back the volume it was last used with.
+    pub(in crate::app) fn follow_lots_symbol(&mut self, cx: &mut Cx, symbol: &str) {
+        if self.desk.lots_symbol == symbol {
+            return;
+        }
+        self.desk.lots_symbol = symbol.to_string();
+        self.desk.quick_trade_lots = self.desk.lot_book.lots(symbol);
+        self.ui
+            .trade_ticket(cx, ids!(trade_ticket))
+            .set_lots(cx, self.desk.quick_trade_lots);
     }
 
     pub(in crate::app) fn handle_bottom_resize(&mut self, cx: &mut Cx, event: &Event) {
@@ -261,6 +284,9 @@ impl App {
                     self.review(cx, vec![order]);
                 }
                 TicketAction::Grid(orders) => self.review(cx, orders),
+                TicketAction::Lots(lots) => {
+                    self.remember_lots(cx, lots);
+                }
                 TicketAction::Search(text) => self.desk.watch_search = text,
                 TicketAction::Market(at) => self.desk.watch_market = at,
                 TicketAction::Star(row) => {

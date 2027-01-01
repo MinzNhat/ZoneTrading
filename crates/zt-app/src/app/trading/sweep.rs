@@ -128,16 +128,14 @@ impl App {
         self.ui
             .zt_menu(cx, ids!(bottom_sweep.menu))
             .set_entries(cx, entries);
-        // The button opens a menu of bulk actions: it reads as managing them, not as a close
-        // that would act at once, so traders dare to open it. A phone keeps a short word.
+        // The button opens a menu of bulk actions and says so: "bulk" tells it acts on
+        // many, the arrow that a choice comes first, so nothing closes at the first press.
         let orders = !folded && tab == BottomTab::Orders;
-        let words = match (orders, self.locale, narrow) {
-            (_, Locale::Vi, true) => "Quản lý",
-            (_, Locale::En, true) => "Manage",
-            (true, Locale::Vi, false) => "Quản lý lệnh chờ",
-            (true, Locale::En, false) => "Manage orders",
-            (false, Locale::Vi, false) => "Quản lý vị thế",
-            (false, Locale::En, false) => "Manage positions",
+        let words = match (orders, self.locale) {
+            (true, Locale::Vi) => "Huỷ hàng loạt",
+            (true, Locale::En) => "Bulk cancel",
+            (false, Locale::Vi) => "Đóng hàng loạt",
+            (false, Locale::En) => "Bulk close",
         };
         let pick = self.ui.zt_button(cx, ids!(bottom_sweep.trigger_button));
         pick.set_text(cx, words);

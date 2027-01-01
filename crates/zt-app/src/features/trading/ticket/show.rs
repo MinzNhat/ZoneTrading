@@ -349,8 +349,13 @@ impl TradeTicketRef {
         let text = |message| locale.text(message);
         let (symbol, source, spec) = symbol;
         if !ticket.started {
+            // The remembered volume, not 0.01, so opening the panel does not reset it.
+            let lots = match ticket.told_lots {
+                lots if lots > 0.0 => format!("{lots:.2}"),
+                _ => "0.01".to_string(),
+            };
+            ticket.set_field(cx, ids!(lots.input), &lots);
             for (id, value) in [
-                (ids!(lots.input), "0.01"),
                 (ids!(grid_count.input), "3"),
                 (ids!(grid_factor.input), "1"),
             ] {
@@ -569,8 +574,9 @@ impl TradeTicketRef {
     pub fn set_lots(&self, cx: &mut Cx, lots: f64) {
         if lots.is_finite() && lots > 0.0 {
             if let Some(mut ticket) = self.borrow_mut() {
+                ticket.told_lots = lots;
                 let text = format!("{lots:.2}");
-                if ticket.view.zt_input(cx, ids!(lots.input)).text() != text {
+                if ticket.started && ticket.view.zt_input(cx, ids!(lots.input)).text() != text {
                     ticket.set_field(cx, ids!(lots.input), &text);
                     ticket
                         .view

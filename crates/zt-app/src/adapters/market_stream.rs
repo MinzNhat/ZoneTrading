@@ -56,6 +56,8 @@ pub struct MarketStream {
     backup: Option<Poller>,
     /// Live Binance `@depth` diff updates queued for the active symbol's Heatmap.
     depth_diffs: Vec<StreamDepthDiff>,
+    /// A liquidity heatmap shows the symbol: Binance sends its book's changes too.
+    depth: bool,
 }
 
 /// One queued Binance `@depth` diff: `(symbol, time_secs, bids, asks)`.
@@ -72,6 +74,22 @@ impl MarketStream {
     /// Drains live Binance `@depth` diffs received since the last call.
     pub fn take_depth_diffs(&mut self) -> Vec<StreamDepthDiff> {
         std::mem::take(&mut self.depth_diffs)
+    }
+
+    /// Whether the book's changes are wanted; Binance's socket is opened again to add or
+    /// drop them, everything else is unchanged.
+    pub fn set_depth(&mut self, cx: &mut Cx, on: bool) {
+        if self.depth == on {
+            return;
+        }
+        self.depth = on;
+        if !on {
+            self.depth_diffs.clear();
+        }
+        if !self.symbol.is_empty() && direct_feed::stream_url(&self.symbol, on).is_some() {
+            self.close(cx);
+            self.open(cx);
+        }
     }
 
     /// Listens to `symbol` from now on, as the account of `bearer` or as a guest.
@@ -124,7 +142,7 @@ impl MarketStream {
     fn start_backup(&mut self, cx: &mut Cx) {
         if self.backup.is_some()
             || self.symbol.is_empty()
-            || direct_feed::stream_url(&self.symbol).is_some()
+            || direct_feed::stream_url(&self.symbol, false).is_some()
         {
             return;
         }
@@ -187,7 +205,7 @@ impl MarketStream {
             return;
         }
         // Binance is heard straight from Binance, as its own pages do.
-        let outside = direct_feed::stream_url(&self.symbol);
+        let outside = direct_feed::stream_url(&self.symbol, self.depth);
         let Some(base) = outside.clone().or_else(|| socket_base(cx)) else {
             return;
         };
@@ -343,7 +361,7 @@ impl MarketStream {
             match response {
                 NetworkResponse::WsOpened { socket_id } if Some(*socket_id) == self.socket => {
                     note("ws opened", self.asked);
-                    if direct_feed::stream_url(&self.symbol).is_some() {
+                    if direct_feed::stream_url(&self.symbol, false).is_some() {
                         continue;
                     }
                     let wish = WsSend::Text(subscription(&self.symbol));
@@ -361,7 +379,7 @@ impl MarketStream {
                         self.spoke = true;
                         note("ws first message", self.asked);
                     }
-                    if direct_feed::stream_url(&self.symbol).is_some() {
+                    if direct_feed::stream_url(&self.symbol, false).is_some() {
                         let now = (Cx::time_now() * 1_000.0) as i64;
                         if let Some(tick) = direct_feed::tick_text(text, &self.symbol, now) {
                             texts.push(tick);

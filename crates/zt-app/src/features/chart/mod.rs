@@ -406,9 +406,9 @@ pub struct CandleChart {
     /// The price scale sliding to new bounds: from, to, when it began, and the frame it waits on.
     #[rust]
     glide: Option<Glide>,
-    /// A finger's pan: when it last moved and how fast (points a second), for the glide after it.
+    /// A finger's last moves across, by the time of each event, for the glide after it.
     #[rust]
-    pan_pace: Option<(f64, f64)>,
+    pan_pace: Vec<(f64, f64)>,
     /// The chart still gliding after a flick: its speed (points a second), the last step, the frame.
     #[rust]
     coast: Option<(f64, f64, NextFrame)>,

@@ -278,40 +278,48 @@ fn picture(lines: &[Vec<Point>], pixels: usize, stroke: f64) -> Vec<u8> {
     for point in lines.iter_mut().flatten() {
         *point = (fit_x.apply(point.0), fit_y.apply(point.1));
     }
-    let mut result = Vec::with_capacity(full * full);
-    for row in 0..full {
-        for column in 0..full {
-            let pixel = (column as f64 + 0.5, row as f64 + 0.5);
-            let near = lines.iter().map(|line| depth(line, pixel, width));
-            let near = near.fold(f64::NEG_INFINITY, f64::max);
-            let cover = (near + 0.5).clamp(0.0, 1.0);
-            result.push((cover * 255.0).round() as u8);
+    // Each piece only touches the pixels around it: a pixel further than half the line
+    // and half a pixel away stays empty. Going over every pixel for every piece took
+    // seconds on a phone's dense screen for the hundred icons of the tools menu.
+    let mut near = vec![f64::NEG_INFINITY; full * full];
+    let reach = width * 0.5 + SLANTED + 1.0;
+    let span = |low: f64, high: f64| {
+        let from = (low - reach).floor().max(0.0) as usize;
+        let to = ((high + reach).ceil().max(0.0) as usize).min(full);
+        from..to
+    };
+    for line in &lines {
+        let pieces: Vec<(Point, Point)> = match line.as_slice() {
+            [only] => vec![(*only, *only)],
+            line => line.windows(2).map(|piece| (piece[0], piece[1])).collect(),
+        };
+        for (a, b) in pieces {
+            for row in span(a.1.min(b.1), a.1.max(b.1)) {
+                for column in span(a.0.min(b.0), a.0.max(b.0)) {
+                    let pixel = (column as f64 + 0.5, row as f64 + 0.5);
+                    let slot = &mut near[row * full + column];
+                    *slot = slot.max(depth(a, b, pixel, width));
+                }
+            }
         }
     }
-    result
+    near.into_iter()
+        .map(|near| ((near + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8)
+        .collect()
 }
 
-/// How far inside the drawn line a point lies; below zero outside it.
-fn depth(line: &[Point], at: Point, width: f64) -> f64 {
-    let to = |a: Point, b: Point| {
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let length = dx * dx + dy * dy;
-        let part = if length > 0.0 {
-            (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let level = dx.abs() < 0.01 || dy.abs() < 0.01;
-        let width = if level { width } else { width + SLANTED };
-        width * 0.5 - (a.0 + dx * part - at.0).hypot(a.1 + dy * part - at.1)
+/// How far inside the drawn piece from `a` to `b` a point lies; below zero outside it.
+fn depth(a: Point, b: Point, at: Point, width: f64) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length = dx * dx + dy * dy;
+    let part = if length > 0.0 {
+        (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
     };
-    match line {
-        [only] => to(*only, *only),
-        line => line
-            .windows(2)
-            .map(|piece| to(piece[0], piece[1]))
-            .fold(f64::NEG_INFINITY, f64::max),
-    }
+    let level = dx.abs() < 0.01 || dy.abs() < 0.01;
+    let width = if level { width } else { width + SLANTED };
+    width * 0.5 - (a.0 + dx * part - at.0).hypot(a.1 + dy * part - at.1)
 }
 
 #[cfg(test)]
@@ -325,6 +333,70 @@ mod tests {
         let middle = |row: usize| picture[row * 22 + 11];
         let ink = (0..22).map(middle).filter(|ink| *ink > 0);
         assert_eq!(ink.collect::<Vec<u8>>(), [255]);
+    }
+
+    /// Every pixel against every piece, as the icons were first drawn.
+    fn picture_by_every_pixel(lines: &[Vec<Point>], pixels: usize, stroke: f64) -> Vec<u8> {
+        let scale = pixels as f64 / GRID;
+        let width = (stroke * scale + 0.1).floor().max(1.0);
+        let full = pixels + PAD * 2;
+        let place = |value: f64| value * scale + PAD as f64;
+        let mut lines: Vec<Vec<Point>> = lines
+            .iter()
+            .map(|line| line.iter().map(|(x, y)| (place(*x), place(*y))).collect())
+            .collect();
+        let straight = |across: fn(&Point) -> f64, along: fn(&Point) -> f64| {
+            let pieces = lines.iter().flat_map(|line| line.windows(2));
+            let long = pieces.filter(|piece| {
+                (across(&piece[0]) - across(&piece[1])).abs() < 0.01
+                    && (along(&piece[0]) - along(&piece[1])).abs() > 2.0
+            });
+            long.map(|piece| across(&piece[0])).collect::<Vec<f64>>()
+        };
+        let fit_x = Fit::new(straight(|point| point.0, |point| point.1), width);
+        let fit_y = Fit::new(straight(|point| point.1, |point| point.0), width);
+        for point in lines.iter_mut().flatten() {
+            *point = (fit_x.apply(point.0), fit_y.apply(point.1));
+        }
+        let mut result = Vec::new();
+        for row in 0..full {
+            for column in 0..full {
+                let pixel = (column as f64 + 0.5, row as f64 + 0.5);
+                let near = lines.iter().map(|line| match line.as_slice() {
+                    [only] => depth(*only, *only, pixel, width),
+                    line => line
+                        .windows(2)
+                        .map(|piece| depth(piece[0], piece[1], pixel, width))
+                        .fold(f64::NEG_INFINITY, f64::max),
+                });
+                let near = near.fold(f64::NEG_INFINITY, f64::max);
+                result.push(((near + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8);
+            }
+        }
+        result
+    }
+
+    #[test]
+    fn drawing_near_each_piece_gives_the_same_picture() {
+        for icon in [
+            Icon::Settings,
+            Icon::Moon,
+            Icon::Binance,
+            Icon::ToolFibSpiral,
+            Icon::ToolGannFan,
+            Icon::ToolElliottImpulse,
+            Icon::ToolPitchfork,
+            Icon::Close,
+        ] {
+            let lines = lines(icon.shapes());
+            for (pixels, stroke) in [(14, 1.7), (21, 2.0), (51, 1.5), (64, 1.2)] {
+                assert_eq!(
+                    picture(&lines, pixels, stroke),
+                    picture_by_every_pixel(&lines, pixels, stroke),
+                    "{icon:?} {pixels}"
+                );
+            }
+        }
     }
 
     #[test]

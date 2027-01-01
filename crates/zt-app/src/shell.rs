@@ -370,7 +370,7 @@ script_mod! {
                                             height: 26
                                             align: Align{x: 0.0 y: 0.5}
                                             margin: Inset{right: 2}
-                                            trigger_button +: { width: Fit height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 variant: ButtonVariant.Outline tone: Tone.Muted icon: IconName.Sliders icon_size: 13 icon_stroke: 1.7 icon_end: IconName.None }
+                                            trigger_button +: { width: Fit height: 26 radius: 4 padding_x: 8 size: 11 gap: 5 variant: ButtonVariant.Outline tone: Tone.Muted icon: IconName.List icon_size: 13 icon_stroke: 1.7 icon_end: IconName.ChevronDown }
                                             content +: { width: 230 }
                                         }
                                         bottom_close_all := ZtButton{ visible: false height: 26 radius: 4 padding_x: 8 size: 11 tone: Tone.Error margin: Inset{right: 2} }

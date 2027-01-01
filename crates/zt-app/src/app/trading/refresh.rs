@@ -30,6 +30,7 @@ impl App {
         let lists = self.panels.bottom_open && self.panels.bottom_tab != BottomTab::Replay;
         let place = self.place(cx);
         let symbol = self.market.symbol(place).to_string();
+        self.follow_lots_symbol(cx, &symbol);
         let ticket = self.ui.trade_ticket(cx, ids!(trade_ticket));
         let side = ticket.side();
         let open = self.panels.trade_open;
