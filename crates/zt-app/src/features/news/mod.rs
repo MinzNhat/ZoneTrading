@@ -296,8 +296,9 @@ pub enum NewsBoardAction {
 
 impl NewsBoard {
     fn split_layout(&self, bounds: Rect) -> (Option<Rect>, Option<Rect>) {
-        // One margin on every side and between the cards, the same as the room under the bar.
-        let top = 6.0;
+        // One margin on every side and between the cards, the same as the bar's own padding,
+        // so the cards line up under its controls and their menus.
+        let top = 7.0;
         let edge = top;
         let height = (bounds.size.y - top - edge).max(0.0);
         if bounds.size.x >= SPLIT_WIDTH {

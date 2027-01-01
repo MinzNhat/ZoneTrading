@@ -266,16 +266,26 @@ script_mod! {
                                             }
                                             cs_note := ZtLabel { width: Fill size: 10 tone: Tone.Muted }
                                         }
+                                        // One row; on a phone two, so no label is cut.
                                         ls_buttons := View {
-                                            width: Fill height: 28
+                                            width: Fill height: Fit
                                             flow: Right spacing: 4
-                                            align: Align{x: 0.0 y: 0.5}
-                                            ls_sl := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_tp := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_be := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_tp1 := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_be_now := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
-                                            ls_cancel_order := ZtButton { visible: false width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline tone: Tone.Error touch_margin: Inset{top: 4 bottom: 4} }
+                                            ls_buttons_levels := View {
+                                                width: Fill height: 28
+                                                flow: Right spacing: 4
+                                                align: Align{x: 0.0 y: 0.5}
+                                                ls_sl := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_tp := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_be := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                            }
+                                            ls_buttons_more := View {
+                                                width: Fill height: 28
+                                                flow: Right spacing: 4
+                                                align: Align{x: 0.0 y: 0.5}
+                                                ls_tp1 := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_be_now := ZtButton { width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline touch_margin: Inset{top: 4 bottom: 4} }
+                                                ls_cancel_order := ZtButton { visible: false width: Fill height: 26 radius: 4 padding_x: 4 size: 11 variant: ButtonVariant.Outline tone: Tone.Error touch_margin: Inset{top: 4 bottom: 4} }
+                                            }
                                         }
                                         ls_draft_row := ZtPanel {
                                             draw_bg: mod.widgets.PanelGround{}
@@ -378,7 +388,7 @@ script_mod! {
                                         flow: Right spacing: 20
                                         padding: Inset{left: 10 right: 8}
                                         align: Align{x: 0.0 y: 0.5}
-                                        edges: Inset{top: 1 bottom: 1}
+                                        edges: Inset{bottom: 1}
                                         acc_balance := Metric{}
                                         acc_equity := Metric{}
                                         acc_free := Metric{}

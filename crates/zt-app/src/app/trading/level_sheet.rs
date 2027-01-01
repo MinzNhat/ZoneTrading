@@ -549,6 +549,11 @@ impl App {
             .unwrap_or(1);
         ui.zt_label(cx, ids!(ls_title))
             .set_text(cx, &format!("#{display_id} {title}"));
+        // On a phone the buttons take two rows, so none of their labels is cut.
+        let narrow = self.is_narrow(cx);
+        if let Some(mut row) = ui.view(cx, ids!(ls_buttons)).borrow_mut() {
+            row.layout.flow = if narrow { Flow::Down } else { Flow::right() };
+        }
         ui.zt_button(cx, ids!(ls_sl))
             .set_text(cx, if cur_sl.is_some() { "SL ✓" } else { "+ SL" });
         ui.zt_button(cx, ids!(ls_tp))
