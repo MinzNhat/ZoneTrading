@@ -157,7 +157,7 @@ mod dsl {
                             meter_buy := View{ width: 0 height: Fill show_bg: true draw_bg.color: #089981 }
                         }
                     }
-                    ScrollYView{
+                    side_scroll := ScrollYView{
                         width: Fill height: Fill
                         side_table := TradeTable{}
                     }

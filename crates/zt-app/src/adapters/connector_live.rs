@@ -46,6 +46,9 @@ pub struct ConnectorLive {
     connector: String,
     ticks: Vec<String>,
     state: bool,
+    /// The ticks are a list's rows, not a chart's: the host has them pushed only every few
+    /// seconds, as each push costs it.
+    slow: bool,
     bearer: Option<String>,
     socket: Option<LiveId>,
     opened: bool,
@@ -71,19 +74,33 @@ impl ConnectorLive {
         state: bool,
         bearer: Option<String>,
     ) {
+        self.follow_paced(cx, connector, (ticks, false), state, bearer);
+    }
+
+    /// As [`Self::follow`]; with `ticks.1` the ticks are only a list's rows, pushed slowly.
+    pub fn follow_paced(
+        &mut self,
+        cx: &mut Cx,
+        connector: &str,
+        (ticks, slow): (Vec<String>, bool),
+        state: bool,
+        bearer: Option<String>,
+    ) {
         let same =
             !self.connector.is_empty() && self.connector == connector && self.bearer == bearer;
         if same {
             // Told only when it changes: each message wakes the host's side of the socket.
-            if self.ticks != ticks || self.state != state {
+            if self.ticks != ticks || self.state != state || self.slow != slow {
                 self.ticks = ticks;
                 self.state = state;
+                self.slow = slow;
                 self.tell(cx);
             }
             return;
         }
         self.ticks = ticks;
         self.state = state;
+        self.slow = slow;
         self.stop(cx);
         self.connector = connector.to_string();
         self.bearer = bearer;
@@ -99,6 +116,11 @@ impl ConnectorLive {
         self.unavailable = false;
         self.ever_heard = false;
         self.early_breaks = 0;
+    }
+
+    /// The connector it follows; empty when stopped.
+    pub fn connector(&self) -> &str {
+        &self.connector
     }
 
     /// The host refused the socket before it opened: read by request instead.
@@ -126,7 +148,11 @@ impl ConnectorLive {
         let (Some(socket), true) = (self.socket, self.opened) else {
             return;
         };
-        let wish = json!({ "follow": self.ticks, "state": self.state }).to_string();
+        let mut wish = json!({ "follow": self.ticks, "state": self.state });
+        if self.slow && !self.ticks.is_empty() {
+            wish["slow"] = json!(true);
+        }
+        let wish = wish.to_string();
         if cx.net.ws_send(socket, WsSend::Text(wish)).is_err() {
             self.broke(cx);
         }

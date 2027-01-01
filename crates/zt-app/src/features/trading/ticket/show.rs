@@ -441,11 +441,14 @@ impl TradeTicketRef {
         let Some(ticket) = self.borrow() else {
             return (0, 0);
         };
+        // Measured against the scrolling view: while it draws, the table cannot tell which of
+        // its rows the view shows, and takes every one for shown.
+        let shown = ticket.view.widget(cx, ids!(side_scroll)).area().rect(cx);
         ticket
             .view
             .widget(cx, ids!(side_table))
             .as_trade_table()
-            .visible_rows()
+            .rows_within(cx, shown)
     }
 
     pub fn set_analysis_meter(&self, cx: &mut Cx, sell: usize, neutral: usize, buy: usize) {

@@ -84,6 +84,27 @@ impl TradingController {
             .collect();
     }
 
+    /// Prices Binance pushed for the rows a list shows. The panel hears of them a few times a
+    /// second at most: a busy symbol changes far more often than anyone reads.
+    fn take_pushed_prices(&mut self, cx: &mut Cx, event: &Event) -> bool {
+        if self.replay.is_some() {
+            self.watch_stream.stop(cx);
+            return false;
+        }
+        for (symbol, bid, ask) in self.watch_stream.poll(cx, event) {
+            self.device_quote(&symbol, bid, ask);
+            self.ticks.insert(symbol, Tick { bid, ask });
+            self.watch_unsaid = true;
+        }
+        let now = Cx::monotonic_now();
+        if self.watch_unsaid && now - self.watch_said_at >= WATCH_SAY_SECONDS {
+            self.watch_unsaid = false;
+            self.watch_said_at = now;
+            return true;
+        }
+        false
+    }
+
     fn handle_answers(&mut self, cx: &mut Cx, event: &Event, bearer: Option<String>) -> bool {
         let mut heard = false;
         for push in self.live.poll(cx, event) {
@@ -94,6 +115,14 @@ impl TradingController {
                 }
                 // Read as before until it is back.
                 Push::Offline => self.look(cx, bearer.clone(), false),
+                Push::Tick { symbol, data } => {
+                    let id = direct_feed::connector_id(self.live.connector(), &symbol);
+                    if let Some(tick) = read_tick(&data) {
+                        self.device_quote(&id, tick.bid, tick.ask);
+                        self.ticks.insert(id, tick);
+                        heard = true;
+                    }
+                }
                 _ => {}
             }
         }
@@ -105,6 +134,7 @@ impl TradingController {
             self.feed(cx, bearer.clone());
         }
         let mut changed = heard;
+        changed |= self.take_pushed_prices(cx, event);
         for (call, answer) in self.feeds.poll(event) {
             changed = true;
             self.handle_feed_answer(call, answer);

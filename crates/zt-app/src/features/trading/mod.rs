@@ -74,6 +74,8 @@ pub fn script_mod(vm: &mut ScriptVm) {
 }
 
 const REFRESH_EVERY: f64 = 2.0;
+/// Pushed prices are shown at most this often.
+const WATCH_SAY_SECONDS: f64 = 0.2;
 use zt_application::panels::{
     journal_of, read_depth, read_journal, read_news, read_tick, Level, News, Note as JournalNote,
     Tick,
@@ -174,6 +176,11 @@ pub struct TradingController {
     live: ConnectorLive,
     /// The host has no prices of its own (`/api/market/tick` answered 404): not asked again.
     no_host_ticks: bool,
+    /// Binance pushes the prices of the Binance rows a list shows.
+    watch_stream: crate::adapters::watch_stream::WatchStream,
+    /// Prices came that the panel has not been told of yet, and when it last was.
+    watch_unsaid: bool,
+    watch_said_at: f64,
     asking: Option<CallId>,
     /// A trade's answer came while the state was already being read: that read may be from
     /// before the trade, so the state is read once more when it lands.
@@ -481,6 +488,10 @@ impl TradingController {
         let depth_changed = wants.depth != self.wants.depth;
         let changed = wants != self.wants;
         self.wants = wants;
+        match on && self.replay.is_none() {
+            true => self.watch_stream.want(cx, &self.wants.ticks),
+            false => self.watch_stream.stop(cx),
+        }
         if depth_changed || !on {
             self.asking_depth = None;
             self.depth_direct = false;
@@ -537,21 +548,17 @@ impl TradingController {
         if self.replay.is_some() {
             return;
         }
+        self.follow_live(cx, bearer.clone());
         if self.device_active() {
             self.show_device();
             return;
         }
         let inst = self.target_instance.clone();
-        match inst.as_deref().and_then(|id| id.strip_prefix("conn:")) {
-            Some(connector) if self.active => {
-                self.live
-                    .follow(cx, connector, Vec::new(), true, bearer.clone());
-            }
-            _ => self.live.stop(cx),
-        }
         // What the connector pushes stands in for reading; the first read (and a switch)
         // still asks, and so does a host without the socket.
-        let pushed = self.live.live() && !self.switching && !history;
+        // Only when the socket follows this account: it may carry a list's prices alone.
+        let traded_live = inst.as_deref().is_some_and(|id| id.starts_with("conn:"));
+        let pushed = traded_live && self.live.live() && !self.switching && !history;
         if self.asking.is_none() && !pushed {
             let path = match inst.as_deref() {
                 Some(id) if id.starts_with("conn:") => {
@@ -910,6 +917,43 @@ impl TradingController {
         self.symbol_route = None;
     }
 
+    /// The socket of the user's own MT5: the account traded on it, and the prices of the list's
+    /// rows from that connector (from the first connector in the list when no account of one
+    /// is traded), pushed every few seconds rather than read one by one.
+    fn follow_live(&mut self, cx: &mut Cx, bearer: Option<String>) {
+        let traded = self
+            .target_instance
+            .as_deref()
+            .and_then(|id| id.strip_prefix("conn:"))
+            .filter(|_| !self.device_active())
+            .map(str::to_string);
+        let listed = |ticks: &[String]| {
+            ticks
+                .iter()
+                .find_map(|one| direct_feed::connector_symbol(one))
+                .map(|(connector, _)| connector.to_string())
+        };
+        let Some(connector) = traded.clone().or_else(|| listed(&self.wants.ticks)) else {
+            self.live.stop(cx);
+            return;
+        };
+        if !self.active {
+            self.live.stop(cx);
+            return;
+        }
+        let codes: Vec<String> = self
+            .wants
+            .ticks
+            .iter()
+            .filter_map(|one| direct_feed::connector_symbol(one))
+            .filter(|(one, _)| *one == connector)
+            .map(|(_, code)| code.to_string())
+            .collect();
+        let state = traded.is_some();
+        self.live
+            .follow_paced(cx, &connector, (codes, true), state, bearer);
+    }
+
     /// The order book every beat, one watched symbol after another, news now and then.
     fn feed(&mut self, cx: &mut Cx, bearer: Option<String>) {
         if self.replay.is_some() {
@@ -950,7 +994,14 @@ impl TradingController {
             };
             self.asking_news = Some(call);
         }
-        let symbols = self.wants.ticks.clone();
+        // Rows whose prices Binance already pushes are not asked for, once they have one.
+        let symbols: Vec<String> = self
+            .wants
+            .ticks
+            .iter()
+            .filter(|one| !(self.watch_stream.covers(one) && self.ticks.contains_key(*one)))
+            .cloned()
+            .collect();
         if !symbols.is_empty() && self.asking_ticks.len() < 2 {
             let first = (self.beat as usize * 2) % symbols.len();
             for symbol in symbols
@@ -962,18 +1013,21 @@ impl TradingController {
                 if self.asking_ticks.iter().any(|(_, one)| one == symbol) {
                     continue;
                 }
-                // A connector's prices come with its account; a host without prices of its
-                // own is not asked every second for nothing.
+                // A connector's prices are pushed through the host's socket; read one by one
+                // only from a host without it. A host without prices of its own is not asked
+                // every second for nothing.
                 let binance = direct_feed::book_ticker_url(symbol).is_some();
-                if direct_feed::connector_symbol(symbol).is_some()
-                    || (!binance && self.no_host_ticks)
+                let connector = direct_feed::connector_tick_path(symbol);
+                if connector.is_some() && !self.live.unavailable()
+                    || (!binance && connector.is_none() && self.no_host_ticks)
                 {
                     continue;
                 }
                 // Binance prices come from Binance, never through the host.
-                let call = match direct_feed::book_ticker_url(symbol) {
-                    Some(url) => self.feeds.get_outside(cx, &url),
-                    None => {
+                let call = match (direct_feed::book_ticker_url(symbol), connector) {
+                    (Some(url), _) => self.feeds.get_outside(cx, &url),
+                    (None, Some(path)) => self.feeds.get(cx, &path, bearer.clone()),
+                    (None, None) => {
                         let path = format!("/api/market/tick/{symbol}");
                         self.feeds.get(cx, &path, bearer.clone())
                     }

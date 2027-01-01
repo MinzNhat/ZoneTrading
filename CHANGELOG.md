@@ -6,6 +6,11 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Watchlist: the Binance rows on screen get their bid and ask pushed by Binance over one socket per market, as they change, instead of two symbols asked each second (twelve rows took six seconds to fill, and each then changed only every six seconds). It goes straight to Binance, never through the host.
+- Watchlist: rows scrolled into view never got a price; only the first twelve rows of the list ever did. The table took every row for shown (inside the scrolling view it cannot tell while drawing), so the rows on screen are now measured against the view, and a scroll asks for the new rows at once.
+- Watchlist: the rows of your own MT5 (through the connector) had no bid or ask unless the chart showed that symbol: nobody asked for them. A host that relays the connector's socket (Cloud) now has them pushed every 5 seconds, so a list costs it little; a host without that socket (self-hosted) reads them as it reads its own prices. Needs the connector of this version; an older one simply pushes none, as before.
+
 ### Changed
 - Long menus (indicators, drawing tools, templates and the other lists of menus) draw only the rows on screen, so a long one opens and scrolls without drawing the rest, and on a touch screen a flick glides on and slows down, as the watchlist and settings lists already did.
 - The watchlist works its symbols out again only when the list, the search, the market, the favourites or the recent symbols change, not on every price tick, and looks each symbol up at once instead of walking the whole list.

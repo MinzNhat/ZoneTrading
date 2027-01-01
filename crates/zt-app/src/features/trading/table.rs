@@ -98,6 +98,28 @@ pub enum TableAction {
     None,
 }
 
+/// Of rows stacked from `top` with these heights, the first and past the last that reach
+/// between `from` and `to`; (0, 0) when none does.
+fn rows_between(
+    top: f64,
+    heights: impl Iterator<Item = f64>,
+    from: f64,
+    to: f64,
+) -> (usize, usize) {
+    let (mut first, mut last, mut y) = (usize::MAX, 0, top);
+    for (index, height) in heights.enumerate() {
+        if y + height > from && y < to {
+            first = first.min(index);
+            last = index + 1;
+        }
+        y += height;
+    }
+    match first < last {
+        true => (first, last),
+        false => (0, 0),
+    }
+}
+
 #[derive(Script, ScriptHook, Widget)]
 pub struct TradeTable {
     #[uid]
@@ -126,9 +148,6 @@ pub struct TradeTable {
     pointed: Option<(usize, usize)>,
     #[rust]
     hovered_row: Option<usize>,
-    /// Inclusive-exclusive row range last drawn inside the visible scroll viewport.
-    #[rust]
-    visible_rows: (usize, usize),
 }
 
 impl TradeTable {
@@ -606,8 +625,6 @@ impl Widget for TradeTable {
         // Virtualize: only paint rows intersecting the visible scroll viewport (plus 2 rows overscan).
         let (vis_top, vis_bottom) = cx.turtle_visible_y_range();
         let mut cur_y = area.pos.y + HEAD;
-        let mut first_vis = rows.len();
-        let mut last_vis = 0usize;
         for (index, row) in rows.iter().enumerate() {
             let h = if row.section_header {
                 section_h
@@ -619,8 +636,6 @@ impl Widget for TradeTable {
             if top + h < vis_top - row_height * 2.0 || top > vis_bottom + row_height * 2.0 {
                 continue;
             }
-            first_vis = first_vis.min(index);
-            last_vis = last_vis.max(index + 1);
             if row.section_header {
                 let whole = rect(area.pos.x, top, area.size.x, h);
                 self.paint
@@ -638,11 +653,6 @@ impl Widget for TradeTable {
             self.draw_row_cells(cx, &ctx, row, top);
             self.draw_row_buttons(cx, &ctx, index, row, top);
         }
-        self.visible_rows = if first_vis < last_vis {
-            (first_vis, last_vis)
-        } else {
-            (0, 0)
-        };
         self.rows = rows;
         cx.end_turtle();
         DrawStep::done()
@@ -688,7 +698,33 @@ impl TradeTableRef {
             })
     }
 
-    pub fn visible_rows(&self) -> (usize, usize) {
-        self.borrow().map_or((0, 0), |table| table.visible_rows)
+    /// The rows, first and past the last, that lie inside `view` on screen; (0, 0) for none.
+    pub fn rows_within(&self, cx: &Cx, view: Rect) -> (usize, usize) {
+        let Some(table) = self.borrow() else {
+            return (0, 0);
+        };
+        let top = table.draw_area.area().rect(cx).pos.y + HEAD;
+        let heights = table.rows.iter().map(|row| match row.section_header {
+            true => SECTION,
+            false => table.row_height(),
+        });
+        rows_between(top, heights, view.pos.y, view.pos.y + view.size.y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rows_between;
+
+    #[test]
+    fn rows_between_finds_the_rows_a_view_shows() {
+        let heights = || std::iter::repeat_n(10.0, 20);
+        // Rows start at 100: rows 3..7 reach into 130..170.
+        assert_eq!(rows_between(100.0, heights(), 130.0, 170.0), (3, 7));
+        // A row only partly inside counts.
+        assert_eq!(rows_between(100.0, heights(), 135.0, 141.0), (3, 5));
+        // Scrolled so far that the rows sit above the view.
+        assert_eq!(rows_between(-500.0, heights(), 0.0, 100.0), (0, 0));
+        assert_eq!(rows_between(0.0, std::iter::empty(), 0.0, 100.0), (0, 0));
     }
 }

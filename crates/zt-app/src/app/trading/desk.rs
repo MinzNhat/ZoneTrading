@@ -96,6 +96,8 @@ pub(in crate::app) struct TradeDesk {
     /// The watchlist last worked out, with what it came from: every price tick asks for it,
     /// and working it out walks every symbol.
     pub(in crate::app) watch_cache: Option<(WatchKey, Vec<String>)>,
+    /// The watchlist rows on screen when the panel was last refreshed.
+    pub(in crate::app) watch_rows: (usize, usize),
     /// Connector ID currently open in the 2-column Symbol Matching view inside Accounts & MT5.
     pub(in crate::app) mapping_connector: Option<String>,
     /// A kind of positions or orders picked to close together, waiting for its confirmation.
@@ -156,6 +158,7 @@ impl Default for TradeDesk {
             watch_search: Default::default(),
             watch_market: Default::default(),
             watch_cache: None,
+            watch_rows: (0, 0),
             mapping_connector: Default::default(),
             sweeping: Default::default(),
             fast_asking: Default::default(),
