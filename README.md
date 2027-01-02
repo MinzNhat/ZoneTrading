@@ -262,13 +262,15 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## Star History
 
-<a href="https://starhistory.link/MinzNhat/ZoneTrading">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://starhistory.link/MinzNhat/ZoneTrading.svg?style=minimal&theme=cyan" />
-    <source media="(prefers-color-scheme: light)" srcset="https://starhistory.link/MinzNhat/ZoneTrading.svg?style=light&theme=cyan" />
-    <img alt="Star History Chart" src="https://starhistory.link/MinzNhat/ZoneTrading.svg?style=minimal&theme=cyan" width="720" />
-  </picture>
-</a>
+<p align="center">
+  <a href="https://starhistory.link/MinzNhat/ZoneTrading">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://starhistory.link/MinzNhat/ZoneTrading.svg?style=dark&theme=cyan" />
+      <source media="(prefers-color-scheme: light)" srcset="https://starhistory.link/MinzNhat/ZoneTrading.svg?style=light&theme=cyan" />
+      <img alt="Star History Chart" src="https://starhistory.link/MinzNhat/ZoneTrading.svg?style=dark&theme=cyan" width="760" />
+    </picture>
+  </a>
+</p>
 
 ## License
 
