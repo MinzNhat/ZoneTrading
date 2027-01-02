@@ -93,23 +93,23 @@ No coding or terminal is required on Windows:
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/smc.webp" alt="Smart money study with order blocks, fair value gaps, BOS and CHoCH"><br><sub>Market structure, order blocks and fair value gaps, written in Pine</sub></td>
+    <td width="50%"><img src="docs/images/heatmap.webp" alt="Liquidity heatmap of resting orders behind BTCUSDT candles"><br><sub>Liquidity heatmap with the live order book beside the price axis (sample depth shown)</sub></td>
     <td width="50%"><img src="docs/images/footprint.webp" alt="Footprint chart with bid and ask volume per price"><br><sub>Footprint from real MT5 market depth</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/images/smc.webp" alt="Smart money study with order blocks, fair value gaps, BOS and CHoCH"><br><sub>Market structure, order blocks and fair value gaps, written in Pine</sub></td>
     <td><img src="docs/images/pine.webp" alt="Pine editor with code folding and a compiled script"><br><sub>Pine editor: folding, formatting, bilingual reference</sub></td>
-    <td><img src="docs/images/replay.webp" alt="Replay across three charts of the same symbol"><br><sub>Replay across several charts at once</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/images/replay.webp" alt="Replay across three charts of the same symbol"><br><sub>Replay across several charts at once</sub></td>
     <td><img src="docs/images/search.webp" alt="Symbol search with sources and market tags"><br><sub>Symbol search (Ctrl K) across sources</sub></td>
-    <td><img src="docs/images/settings.webp" alt="Chart settings dialog"><br><sub>Chart settings</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/market-map-treemap.webp" alt="Live Crypto Futures Market Map Treemap"><br><sub>Market Map: live Crypto, US &amp; VN Stocks Treemap</sub></td>
     <td><img src="docs/images/market-map-voronoi.webp" alt="US Stocks Voronoi Market Map"><br><sub>Market Map: interactive Voronoi view</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/news-terminal.webp" alt="Multi-market live News Terminal and Economic Calendar"><br><sub>Multi-market News Terminal &amp; Economic Calendar</sub></td>
+    <td><img src="docs/images/news-terminal.webp" alt="Market news laid out like a front page, with the economic calendar"><br><sub>Market news front page &amp; economic calendar</sub></td>
     <td><img src="docs/images/zoni-multi-agent.webp" alt="Multi-chart XAUUSD with Zoni multi-agent chart analysis"><br><sub>Multi-chart workspace with Zoni AI drawings</sub></td>
   </tr>
 </table>
@@ -121,16 +121,17 @@ Measured on Intel Core i5-12400F / 32 GB RAM / Windows 10 (`--release`, reproduc
 
 | Metric | Measured Result |
 |---|---|
-| Rust codebase (`crates/*`) | ~140,000 lines |
-| Automated tests (Rust + Python Core &amp; Connector, incl. fail-closed MT5 chaos &amp; Pine golden tests) | 806 passing |
+| Rust codebase (`crates/*`) | ~162,000 lines |
+| Automated tests (Rust + Python Core &amp; Connector, incl. fail-closed MT5 chaos &amp; Pine golden tests) | 865 passing |
 | Chart render (30,000 candles, Windows GPU) | 16.7 ms/frame (60 fps), ~0.25 ms draw |
-| Multi-chart Heavy MTF Pine (1 / 4 / 8 / 16 panes x 4,000 bars) | 31.1 / 120.0 / 271.7 / 611.6 ms cold (2.2 / 8.3 / 16.5 / 30.7 ms live tick) |
-| 20 simultaneous native indicators (4,000 bars, 35 plots) | 1.39 ms |
-| Heavy MTF Pine (20,000 bars, background worker thread) | 154.15 ms cold / 9.10 ms live tick avg |
-| Footprint (50,000 rows) + Heatmap (600 depth diffs) | 0.86 ms (FP) / 16.52 ms (HM) |
-| High-speed Replay (500 bars @ 2,000b, live Pine) &amp; WS 300-bar backfill | 0.026 ms/bar (38,241 bars/s) / 0.352 ms merge |
-| Sustained 3s Pine + Heatmap loop (RSS memory) | 4,201 cycles (1,400/s) - RSS 12.4 to 18.0 MB |
-| WASM bundle (`zt-app`, release) &amp; CI Smoke | 22.21 MB raw + automated Windows/Web/Android smoke workflow |
+| Multi-chart Heavy MTF Pine (1 / 4 / 8 / 16 panes x 4,000 bars) | 30.6 / 121.8 / 306.6 / 489.5 ms cold (2.3 / 8.2 / 16.0 / 30.4 ms live tick) |
+| 20 simultaneous native indicators (4,000 bars, 35 plots) | 1.48 ms |
+| Heavy MTF Pine (20,000 bars, background worker thread) | 150.49 ms cold / 9.43 ms live tick avg |
+| Footprint (50,000 rows) + Heatmap (600 depth diffs) | 0.86 ms (FP) / 16.01 ms (HM) |
+| High-speed Replay (500 bars @ 2,000b, live Pine) | 0.023 ms/bar (43,436 bars/s) |
+| Watchlist bid/ask, Binance rows on screen (pushed over one socket) | all priced in ~2 s (was ~6 s) |
+| Order to the MT5 terminal while prices are read | sent at the front of the queue (waited up to 8 reads / 250 ms) |
+| WASM bundle (`zt-app`, release) &amp; CI Smoke | 22.54 MB raw + automated Windows/Web/Android smoke workflow |
 | UI framework | [Makepad](https://github.com/makepad/makepad), GPU rendered |
 
 Engineering &amp; verification docs:
