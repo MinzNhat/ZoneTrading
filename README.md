@@ -262,12 +262,8 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## Star History
 
-<a href="https://www.star-history.com/#MinzNhat/ZoneTrading&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date" />
-  </picture>
+<a href="https://github.com/MinzNhat/ZoneTrading/stargazers">
+  <img alt="Star History Chart" src="https://history.starcat.ink/embed/v1/repos/MinzNhat/ZoneTrading/star-history.svg" width="100%" />
 </a>
 
 ## License
