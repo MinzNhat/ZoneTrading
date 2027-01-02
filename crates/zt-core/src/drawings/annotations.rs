@@ -297,11 +297,18 @@ pub fn flag(b: &mut Builder<'_, '_>) -> Option<()> {
     Some(())
 }
 
+/// The most code points a sticker's picture keeps.
+const STICKER_MOST_CHARS: usize = 16;
+
 /// A picture centred on its point, as large and as turned as it was left. Chosen, it shows
 /// its frame with four corners that make it larger or smaller and a knob above that turns it.
 pub fn sticker(b: &mut Builder<'_, '_>) -> Option<()> {
     let at = b.anchor(TimeKey::First)?;
     let emoji = b.drawing.word("sticker").filter(|one| !one.is_empty())?;
+    // One picture: the longest emoji (a family, a flag) is a few code points. A drawing
+    // edited by hand or sent from elsewhere never lays out a whole text at icon size.
+    let emoji: String = emoji.chars().take(STICKER_MOST_CHARS).collect();
+    let emoji = emoji.as_str();
     let side = sticker_side(b.drawing);
     let angle = b.drawing.number("angle").unwrap_or(0.0);
     let turn = |x: f64, y: f64| {

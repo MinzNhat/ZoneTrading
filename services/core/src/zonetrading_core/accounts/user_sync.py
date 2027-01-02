@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from zonetrading_core.accounts.client_address import client_ip
 from zonetrading_core.accounts.host_policy import SignUpRefused
 
 router = APIRouter(prefix="/api")
@@ -34,12 +35,7 @@ _initialized_databases: set[str] = set()
 
 
 def _client_ip(request: Request | None) -> str:
-    if request is None:
-        return "unknown"
-    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
-    if cf_ip:
-        return cf_ip
-    return request.client.host if request.client else "unknown"
+    return client_ip(request)
 
 
 def _login_rate_limited(keys: tuple[str, ...]) -> bool:
@@ -62,11 +58,29 @@ def _record_login_failure(keys: tuple[str, ...]) -> None:
     cutoff = now - LOGIN_WINDOW_SECONDS
     with _login_failures_lock:
         if len(_login_failures) >= _LOGIN_BUCKET_CAP:
-            _login_failures.clear()
+            _prune_login_failures(cutoff)
         for key in keys:
             recent = [t for t in _login_failures.get(key, ()) if t > cutoff]
             recent.append(now)
             _login_failures[key] = recent
+
+
+def _prune_login_failures(cutoff: float) -> None:
+    """Make room without forgetting who is being locked out right now.
+
+    Clearing everything would let a flood of made-up addresses reset the lock on
+    an account under attack, so only finished windows go, then the keys with the
+    fewest failures (a flood has one each; a locked account has many).
+    """
+    for key in [key for key, times in _login_failures.items() if times[-1] <= cutoff]:
+        del _login_failures[key]
+    if len(_login_failures) >= _LOGIN_BUCKET_CAP:
+        fewest = sorted(
+            _login_failures,
+            key=lambda key: (len(_login_failures[key]), _login_failures[key][-1]),
+        )
+        for key in fewest[: len(fewest) - _LOGIN_BUCKET_CAP // 2]:
+            del _login_failures[key]
 
 
 def _clear_login_failures(key: str) -> None:

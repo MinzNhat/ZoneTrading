@@ -31,6 +31,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response, WebSock
 from fastapi.responses import JSONResponse
 
 from zonetrading_core.accounts.access_control import principal_for
+from zonetrading_core.accounts.client_address import client_ip
 
 logger = logging.getLogger("zonetrading_core.mcp")
 
@@ -471,10 +472,7 @@ def build_mcp_router(hub: McpHub | None = None) -> tuple[APIRouter, McpHub]:
     invalid_by_ip: dict[str, list[float]] = {}
 
     def _client_ip(request: Request) -> str:
-        cf_ip = request.headers.get("cf-connecting-ip", "").strip()
-        if cf_ip:
-            return cf_ip
-        return request.client.host if request.client else "unknown"
+        return client_ip(request)
 
     def _is_rate_limited(ip: str, now: float) -> bool:
         cutoff = now - _MCP_INVALID_WINDOW
@@ -486,9 +484,14 @@ def build_mcp_router(hub: McpHub | None = None) -> tuple[APIRouter, McpHub]:
         return len(recent) >= _MCP_INVALID_MAX
 
     def _record_invalid(ip: str, now: float) -> None:
-        if len(invalid_by_ip) >= _MCP_INVALID_CAP and ip not in invalid_by_ip:
-            invalid_by_ip.clear()
         cutoff = now - _MCP_INVALID_WINDOW
+        if len(invalid_by_ip) >= _MCP_INVALID_CAP and ip not in invalid_by_ip:
+            # Only finished windows go: clearing all would reset a guesser's count.
+            for key in [key for key, times in invalid_by_ip.items() if times[-1] <= cutoff]:
+                del invalid_by_ip[key]
+            if len(invalid_by_ip) >= _MCP_INVALID_CAP:
+                quietest = min(invalid_by_ip, key=lambda key: invalid_by_ip[key][-1])
+                del invalid_by_ip[quietest]
         recent = [t for t in invalid_by_ip.get(ip, ()) if t > cutoff]
         recent.append(now)
         invalid_by_ip[ip] = recent
