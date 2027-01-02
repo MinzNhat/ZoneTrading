@@ -227,7 +227,25 @@ struct Side {
     fresh_path: String,
     /// Asked for by Zoni's analysis: kept even when no chart's study wants it.
     for_analysis: bool,
+    /// So many candles the full ask was answered for: a symbol with a shorter
+    /// history never reaches `limit`, and must not be asked again for it.
+    answered: usize,
+    /// When the last full ask failed, so it waits before asking again.
+    failed_at: Option<f64>,
 }
+
+impl Side {
+    /// Whether a full ask for `limit` candles would bring anything new.
+    fn wants(&self, limit: usize) -> bool {
+        let waiting = self
+            .failed_at
+            .is_some_and(|at| Cx::time_now() - at < SIDE_RETRY_SECS);
+        self.candles.len() < limit && self.answered < limit && !waiting
+    }
+}
+
+/// So long a failed ask for side candles waits before it is asked again.
+const SIDE_RETRY_SECS: f64 = 30.0;
 
 /// So many intervals Zoni's analysis keeps beside what the studies read.
 const MOST_ANALYSIS_SIDES: usize = 8;
@@ -608,7 +626,7 @@ impl MarketController {
         // A chart whose symbol is not chosen yet has nothing to ask for.
         for (key, limit) in wanted.into_iter().filter(|(key, _)| !key.0.is_empty()) {
             if let Some(existing) = self.sides.iter().find(|one| one.key == key) {
-                if existing.candles.is_empty() {
+                if existing.candles.is_empty() && existing.wants(1) {
                     let path = existing.path.clone();
                     let busy = self.queue.iter().any(|one| one.2 == path)
                         || self.side_paths.iter().any(|one| one.1 == path);
@@ -627,6 +645,8 @@ impl MarketController {
                 limit,
                 path,
                 for_analysis: false,
+                answered: 0,
+                failed_at: None,
             });
             added = true;
         }
@@ -684,8 +704,9 @@ impl MarketController {
         let limit = limit.clamp(20, 500);
         let key = (symbol.to_string(), timeframe);
         if let Some(existing) = self.sides.iter().find(|one| one.key == key) {
-            // Enough candles already, unless the newest ones are known to be old.
-            if existing.candles.len() >= limit && !renew {
+            // Enough candles already (or all there are), unless the newest
+            // ones are known to be old.
+            if !existing.wants(limit) && !renew {
                 return;
             }
         }
@@ -700,6 +721,7 @@ impl MarketController {
                 side.for_analysis = true;
                 side.limit = side.limit.max(limit);
                 side.path = path.clone();
+                side.failed_at = None;
             }
             None => {
                 self.sides.push(Side {
@@ -709,6 +731,8 @@ impl MarketController {
                     limit,
                     path: path.clone(),
                     for_analysis: true,
+                    answered: 0,
+                    failed_at: None,
                 });
                 // The oldest analysis interval goes once there are too many.
                 let analysed = self.sides.iter().filter(|one| one.for_analysis).count();
@@ -1520,9 +1544,11 @@ impl MarketController {
             let paths: Vec<String> = self
                 .sides
                 .iter()
-                .map(|one| match one.candles.is_empty() {
-                    true => one.path.clone(),
-                    false => one.fresh_path.clone(),
+                .filter_map(|one| match one.candles.is_empty() {
+                    // None came yet: asked again in full, unless the answer was
+                    // that there are none, or the last ask failed a moment ago.
+                    true => one.wants(1).then(|| one.path.clone()),
+                    false => Some(one.fresh_path.clone()),
                 })
                 .collect();
             let waiting: Vec<String> = self.queue.iter().map(|one| one.2.clone()).collect();
@@ -1653,21 +1679,34 @@ impl MarketController {
                     .find(|one| one.0 == call)
                     .map(|one| one.1.clone());
                 self.side_paths.retain(|one| one.0 != call);
-                if let (Some(path), Ok(Answer { status: 200, body })) = (path, &answer) {
-                    if let Ok(candles) = decode_candles(body, CANDLE_BYTES, None) {
-                        let found = self.sides.iter_mut().find(|one| one.path == path);
-                        if let Some(side) = found {
-                            side.candles = candles;
-                            self.side_changed = true;
-                        } else if let Some(side) =
-                            self.sides.iter_mut().find(|one| one.fresh_path == path)
-                        {
-                            let next = merged(&side.candles, candles);
-                            if next != side.candles {
-                                side.candles = next;
-                                self.side_changed = true;
-                            }
-                        }
+                let Some(path) = path else {
+                    continue;
+                };
+                let decoded = match &answer {
+                    Ok(Answer { status: 200, body }) => {
+                        decode_candles(body, CANDLE_BYTES, None).ok()
+                    }
+                    _ => None,
+                };
+                let Some(candles) = decoded else {
+                    // A failed full ask waits a while, so a refresh does not ask again at once.
+                    if let Some(side) = self.sides.iter_mut().find(|one| one.path == path) {
+                        side.failed_at = Some(Cx::time_now());
+                    }
+                    continue;
+                };
+                let found = self.sides.iter_mut().find(|one| one.path == path);
+                if let Some(side) = found {
+                    side.answered = side.limit;
+                    side.failed_at = None;
+                    side.candles = candles;
+                    self.side_changed = true;
+                } else if let Some(side) = self.sides.iter_mut().find(|one| one.fresh_path == path)
+                {
+                    let next = merged(&side.candles, candles);
+                    if next != side.candles {
+                        side.candles = next;
+                        self.side_changed = true;
                     }
                 }
                 continue;

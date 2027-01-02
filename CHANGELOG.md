@@ -6,6 +6,14 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2027-01-02
+
+### Fixed
+- Side candles (the symbol card's daily candles, a study's other interval, Zoni's analysis): a symbol with a shorter history than was asked for is no longer asked again on every refresh of the right panel, and a failed ask waits 30 seconds before the next one instead of repeating at once.
+- Self-hosted server: the visitor address Cloudflare passes on is believed only from the tunnel on the same machine, so with LAN access on nobody can pass the per-address sign-in and MCP limits by writing a made-up address.
+- Self-hosted server: a flood of failed sign-ins from many addresses no longer wipes the count of an account being locked out; only finished windows and the keys with the fewest failures make room.
+- Stickers keep at most 16 code points of their picture, so a drawing edited by hand cannot lay out a whole text at icon size.
+
 ## [1.3.0] - 2027-01-02
 
 ### Added
