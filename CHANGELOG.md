@@ -6,6 +6,13 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2027-01-02
+
+### Fixed
+- News: headlines and summaries showed raw HTML codes such as `&#x2018;went too far&#x2019;`. Every numeric entity (decimal and hex) is now decoded, and text a feed encoded twice is decoded again.
+- News: MarketWatch items were up to a year and a half old, because its real-time headlines feed stopped updating in 2025. The app reads its top stories feed, which is kept current, and leaves out any item older than two weeks, so a feed that goes quiet no longer fills the page with old news.
+- Economic calendar: the week's feed starts on its Sunday, so the list opened on days already gone. It now opens on today's first event (or on the latest ones, when today has none).
+
 ## [1.2.0] - 2027-01-02
 
 ### Fixed

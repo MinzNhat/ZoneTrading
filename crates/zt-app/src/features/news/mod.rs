@@ -259,6 +259,9 @@ pub struct NewsBoard {
     cal_scroll: f64,
     #[rust]
     cal_max_scroll: f64,
+    /// The calendar list was scrolled to today once, after its events came.
+    #[rust]
+    cal_placed: bool,
     /// A finger (or the mouse) dragging one of the two lists.
     #[rust]
     drag: Option<ListDrag>,
@@ -1232,7 +1235,7 @@ impl NewsBoard {
             .filter(|ev| day.as_deref().is_none_or(|one| ev.date.starts_with(one)))
             .collect();
         cx.push_clip_rect(body);
-        let row_h = 54.0;
+        let row_h = CALENDAR_ROW_H;
         let total_h = listed.len() as f64 * row_h;
         // Rows have one height: only the rows in view are painted (virtual scroll).
         let first = (self.cal_scroll / row_h).floor().max(0.0) as usize;
@@ -1639,6 +1642,10 @@ impl NewsPage {
         all.sort_by_key(|a| std::cmp::Reverse(a.published_secs));
         let mut seen = HashSet::new();
         all.retain(|item| seen.insert(item.title.to_ascii_lowercase()));
+        // A feed that stopped updating keeps serving its last items: leave out stale ones.
+        let now = current_unix_secs();
+        let oldest = now - MAX_NEWS_AGE_SECS;
+        all.retain(|item| now <= 0 || item.published_secs <= 0 || item.published_secs >= oldest);
 
         let q = self.query.trim().to_ascii_lowercase();
         all.retain(|item| {
@@ -1910,6 +1917,11 @@ impl NewsPage {
             inner.locale = self.locale;
             inner.now_secs = now_secs;
             inner.mobile_calendar = self.mobile_calendar;
+            if !inner.cal_placed && !inner.calendar.is_empty() && inner.cal_day.is_none() {
+                inner.cal_placed = true;
+                let index = first_event_from_today(&inner.calendar, now_secs);
+                inner.cal_scroll = index as f64 * CALENDAR_ROW_H;
+            }
             inner.redraw(cx);
         };
     }
@@ -2199,6 +2211,24 @@ fn ymd_of(raw: &str) -> Option<(i64, u32, u32)> {
 }
 
 /// Today's date (UTC) from Unix seconds.
+/// Height of one row of the calendar list.
+const CALENDAR_ROW_H: f64 = 54.0;
+
+/// News older than this is left out (two weeks).
+const MAX_NEWS_AGE_SECS: i64 = 14 * 86_400;
+
+/// Index of the first event on or after today (the week's feed starts on its Sunday, so
+/// the list would open on days already gone); the last event when all are past.
+fn first_event_from_today(events: &[CalendarEvent], now_secs: i64) -> usize {
+    let Some(today) = ymd_of_secs(now_secs) else {
+        return 0;
+    };
+    events
+        .iter()
+        .position(|ev| ymd_of(&ev.date).is_some_and(|day| day >= today))
+        .unwrap_or(events.len().saturating_sub(1))
+}
+
 fn ymd_of_secs(secs: i64) -> Option<(i64, u32, u32)> {
     (secs > 0).then(|| civil_from_days(secs.div_euclid(86_400)))
 }
