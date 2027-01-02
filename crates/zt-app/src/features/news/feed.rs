@@ -2,14 +2,14 @@
 //! Fetches directly from free, keyless public feeds (CORS-enabled for Web/Desktop/Android):
 //! - Tree News (`news.treeofalpha.com/api/news`): real-time Crypto + Breaking Macro/SEC/Listings
 //! - FinancialJuice (`financialjuice.com/feed.ashx?xy=rss`): Breaking Forex, Gold, Oil, Central Banks
-//! - MarketWatch (`feeds.content.dowjones.io/public/rss/mw_realtimeheadlines`): US Stocks & Macro
+//! - MarketWatch (`feeds.content.dowjones.io/public/rss/mw_topstories`): US Stocks & Macro
 //! - VnExpress Kinh doanh (`vnexpress.net/rss/kinh-doanh.rss`): VN Stocks & Economy (native)
 use serde_json::Value;
 
 pub const TREE_NEWS_URL: &str = "https://news.treeofalpha.com/api/news?limit=60";
 pub const FINANCIAL_JUICE_URL: &str = "https://www.financialjuice.com/feed.ashx?xy=rss";
-pub const MARKETWATCH_URL: &str =
-    "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines";
+// `mw_realtimeheadlines` stopped updating in 2025; the top stories feed is kept current.
+pub const MARKETWATCH_URL: &str = "https://feeds.content.dowjones.io/public/rss/mw_topstories";
 pub const VNEXPRESS_URL: &str = "https://vnexpress.net/rss/kinh-doanh.rss";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -582,20 +582,69 @@ fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
     Some(raw.to_string())
 }
 
+/// Decodes HTML entities: the common named ones and every numeric one (`&#8217;`,
+/// `&#x2018;`). Feeds often encode twice (`&amp;#x2018;`), so a second pass runs when the
+/// first one left an entity behind.
 fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&#8217;", "'")
-        .replace("&#8216;", "'")
-        .replace("&#8220;", "\"")
-        .replace("&#8221;", "\"")
-        .replace("&#8211;", "-")
-        .replace("&#8212;", "-")
-        .replace("&nbsp;", " ")
+    let once = decode_entities_once(s);
+    if once.contains('&') && once != s {
+        decode_entities_once(&once)
+    } else {
+        once
+    }
+}
+
+fn decode_entities_once(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let end = tail[1..].find(';').map(|i| i + 1).filter(|&i| i <= 10);
+        let decoded = end.and_then(|end| {
+            let name = &tail[1..end];
+            let ch = match name {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some(' '),
+                "hellip" => Some('…'),
+                "ndash" => Some('–'),
+                "mdash" => Some('—'),
+                "lsquo" => Some('‘'),
+                "rsquo" => Some('’'),
+                "ldquo" => Some('“'),
+                "rdquo" => Some('”'),
+                _ => {
+                    let code = if let Some(hex) =
+                        name.strip_prefix("#x").or_else(|| name.strip_prefix("#X"))
+                    {
+                        u32::from_str_radix(hex, 16).ok()
+                    } else {
+                        name.strip_prefix('#')
+                            .and_then(|dec| dec.parse::<u32>().ok())
+                    };
+                    code.and_then(char::from_u32)
+                        .filter(|c| !c.is_control() || *c == '\n')
+                }
+            };
+            ch.map(|c| (c, end))
+        });
+        match decoded {
+            Some((c, end)) => {
+                out.push(c);
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn strip_html(s: &str) -> String {
@@ -727,6 +776,19 @@ mod tests {
         assert!(items[0].breaking);
         assert_eq!(items[0].category, NewsCategory::Macro);
         assert!(items[0].published_secs > 1_700_000_000);
+    }
+
+    #[test]
+    fn entities_decode_named_numeric_and_twice_encoded() {
+        assert_eq!(
+            decode_entities("posts &amp;#x2018;went too far&amp;#x2019; &#8212; AT&amp;T"),
+            "posts ‘went too far’ — AT&T"
+        );
+        assert_eq!(decode_entities("R&D &x; &#xZZ; &"), "R&D &x; &#xZZ; &");
+        assert_eq!(
+            decode_entities("a &lt;b&gt; &quot;c&quot; &#39;d&#39;"),
+            "a <b> \"c\" 'd'"
+        );
     }
 
     #[test]
