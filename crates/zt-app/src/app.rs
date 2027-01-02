@@ -125,6 +125,7 @@ mod tour;
 mod device;
 mod prefs;
 mod session;
+mod window_place;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ClusterSheetState {
@@ -336,6 +337,7 @@ impl MatchEvent for App {
             }
         }
         self.device.load(cx);
+        self.prefs.window_store.load(cx);
         self.telegram.load(cx);
         self.zoni.assistant.load(cx);
         self.alerts.load(cx);
@@ -807,6 +809,10 @@ impl AppMain for App {
         if renewal || self.market.wants_renewal() || self.workspaces.wants_renewal() {
             self.auth.renew(cx);
         }
+        if let Some(stored) = self.prefs.window_store.poll(cx, event) {
+            self.restore_window_place(cx, &stored);
+        }
+        self.keep_window_place(cx, event);
         if let Some(stored) = self.device.poll(cx, event) {
             self.restore_device(&stored);
             self.apply_ui_scale(cx);
@@ -855,6 +861,7 @@ impl AppMain for App {
             Event::Startup | Event::Actions(_) | Event::WindowGeomChange(_)
         ) {
             self.sync_window(cx);
+            self.open_guest_watchlist(cx);
         }
         // A trading change shows before Core answers it.
         if self.trading.take_dirty() {

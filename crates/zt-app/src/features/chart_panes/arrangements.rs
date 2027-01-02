@@ -4,7 +4,7 @@ use super::board::{ChartBoardWidgetRefExt, Drawn};
 use crate::i18n::{Locale, Message};
 use makepad_widgets::{popover::PopoverWidgetExt, *};
 use zt_core::layout::arrangement::{Arrangement, Shape, MOST_CHARTS};
-use zt_ui::components::{Icon, ZtButtonWidgetExt, ZtButtonWidgetRefExt};
+use zt_ui::components::{Icon, ZtButtonWidgetExt, ZtButtonWidgetRefExt, ZtSwitchWidgetRefExt};
 
 const CHOICES: [&[LiveId]; 10] = [
     ids!(choice_0),
@@ -57,6 +57,17 @@ mod dsl {
                         choice_6 := Choice{} choice_7 := Choice{} choice_8 := Choice{}
                     }
                     Row{ edges: Inset{top: 1} Count{ text: "4" } choice_9 := Choice{} }
+                    // Several charts scroll and zoom together, at the same moments. A press
+                    // anywhere on the row turns it on or off, not only on its switch.
+                    link_row := ZtPanel{
+                        width: Fill height: 36
+                        flow: Right spacing: 8
+                        padding: Inset{left: 4 right: 4}
+                        align: Align{x: 0.0 y: 0.5}
+                        edges: Inset{top: 1}
+                        link_text := ZtLabel{ width: Fill size: 11 }
+                        link_time := ZtSwitch{}
+                    }
                     ZtPanel{
                         width: Fill height: Fit
                         flow: Down spacing: 7
@@ -112,6 +123,8 @@ pub enum Picked {
 #[derive(Clone, Debug, Default)]
 pub enum ArrangementAction {
     Picked(Picked),
+    /// The charts share one time axis, or each has its own.
+    LinkTime(bool),
     #[default]
     None,
 }
@@ -124,6 +137,11 @@ pub struct ArrangementPicker {
     view: View,
     #[rust]
     shape: Shape,
+    /// Whether the charts share one time axis, as the switch shows it.
+    #[rust]
+    link_on: bool,
+    #[rust]
+    link_name: String,
 }
 
 impl ArrangementPicker {
@@ -154,6 +172,24 @@ impl ArrangementPicker {
 
 impl Widget for ArrangementPicker {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+        // Before what is inside: the row takes the press, also on its switch.
+        let row = self
+            .view
+            .popover(cx, ids!(popup))
+            .content()
+            .widget(cx, ids!(link_row));
+        match event.hits(cx, row.area()) {
+            Hit::FingerHoverIn(_) | Hit::FingerHoverOver(_) => cx.set_cursor(MouseCursor::Hand),
+            Hit::FingerUp(press) if press.is_over && !press.cancelled && press.is_primary_hit() => {
+                let on = !self.link_on;
+                self.link_on = on;
+                let content = self.view.popover(cx, ids!(popup)).content();
+                let text = self.link_name.clone();
+                content.zt_switch(cx, ids!(link_time)).show(cx, on, &text);
+                cx.widget_action(self.widget_uid(), ArrangementAction::LinkTime(on));
+            }
+            _ => {}
+        }
         self.view.handle_event(cx, event, scope);
         if let Event::Actions(actions) = event {
             let popup = self.view.popover(cx, ids!(popup));
@@ -171,6 +207,10 @@ impl Widget for ArrangementPicker {
                 if content.zt_button(cx, id).clicked(actions) {
                     self.pick(cx, Picked::Preset(arrangement));
                 }
+            }
+            if let Some(on) = content.zt_switch(cx, ids!(link_time)).changed(actions) {
+                self.link_on = on;
+                cx.widget_action(self.widget_uid(), ArrangementAction::LinkTime(on));
             }
             let board = content.chart_board(cx, ids!(board));
             if content.zt_button(cx, ids!(draw_clear)).clicked(actions) {
@@ -192,11 +232,19 @@ impl Widget for ArrangementPicker {
 }
 
 impl ArrangementPickerRef {
-    pub fn show(&self, cx: &mut Cx, shape: &Shape, preset: Option<Arrangement>, locale: Locale) {
+    pub fn show(
+        &self,
+        cx: &mut Cx,
+        shape: &Shape,
+        preset: Option<Arrangement>,
+        link_time: bool,
+        locale: Locale,
+    ) {
         let Some(mut picker) = self.borrow_mut() else {
             return;
         };
         picker.shape = shape.clone();
+        picker.link_on = link_time;
         let button = picker.view.zt_button(cx, ids!(button));
         button.update(cx, |button| {
             button.icon = preset.map_or(Icon::Grid, |one| look(one).0)
@@ -211,7 +259,13 @@ impl ArrangementPickerRef {
             choice.set_active(cx, Some(arrangement) == preset);
             choice.set_tooltip(cx, locale.text(name));
         }
+        let text = locale.text(Message::LinkTime);
+        picker.link_name = text.to_string();
+        content
+            .zt_switch(cx, ids!(link_time))
+            .show(cx, link_time, text);
         for (id, message) in [
+            (ids!(link_text), Message::LinkTime),
             (ids!(draw_title), Message::DrawCharts),
             (ids!(draw_clear), Message::DrawClear),
             (ids!(draw_apply), Message::DrawApply),
@@ -224,7 +278,16 @@ impl ArrangementPickerRef {
         let action = actions.find_widget_action(self.widget_uid())?;
         match action.cast() {
             ArrangementAction::Picked(picked) => Some(picked),
-            ArrangementAction::None => None,
+            _ => None,
+        }
+    }
+
+    /// The charts were set to share one time axis, or not.
+    pub fn link_time(&self, actions: &Actions) -> Option<bool> {
+        let action = actions.find_widget_action(self.widget_uid())?;
+        match action.cast() {
+            ArrangementAction::LinkTime(on) => Some(on),
+            _ => None,
         }
     }
 }

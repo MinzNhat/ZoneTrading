@@ -57,6 +57,21 @@ fn tools_parse_and_check_their_inputs() {
     };
     assert_eq!((chart, timeframe.as_str()), (Some(1), "4h"));
     assert!(parse("set_timeframe", &json!({"timeframe": "4h", "chart": 0})).is_err());
+    assert!(matches!(
+        parse("zoom_chart", &json!({"chart": 2, "zoom": false})),
+        Ok(Command::ZoomChart {
+            chart: Some(1),
+            on: false
+        })
+    ));
+    assert!(matches!(
+        parse("zoom_chart", &json!({})),
+        Ok(Command::ZoomChart {
+            chart: None,
+            on: true
+        })
+    ));
+    assert!(parse("zoom_chart", &json!({"zoom": "yes"})).is_err());
     assert!(parse("place_order", &json!({})).is_err());
     assert!(parse("write_pine", &json!({"source": "  "})).is_err());
     assert!(parse("get_state", &json!({})).unwrap().is_read_only());

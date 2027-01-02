@@ -109,6 +109,8 @@ enum Aim {
     Pane(&'static [LiveId]),
     /// A row of the menu a right click on the chart opens.
     PaneMenu(LiveId),
+    /// A row of one of the pickers of the step's chart, such as its timeframe.
+    PaneRow(&'static [LiveId], LiveId),
     /// Chart settings: a layer on its strip, a section tab, the row of a key, the time zone
     /// row, a timeframe button.
     SettingsLevel(Level),
@@ -182,6 +184,10 @@ enum Deed {
     PineClose,
     /// Scrolls and zooms the target chart to a time/price window.
     FocusViewport(FocusArea),
+    /// Opens a picker of the step's chart.
+    PaneOpen(&'static [LiveId]),
+    /// Does the step and closes that picker.
+    PaneDoClose(&'static [LiveId]),
 }
 
 /// Where Zoni types.

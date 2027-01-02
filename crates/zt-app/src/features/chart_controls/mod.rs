@@ -117,6 +117,7 @@ pub fn chart_entries(
     above: Option<bool>,
     compact: bool,
     drawings: usize,
+    prices_set: bool,
     locale: Locale,
 ) -> Vec<MenuEntry> {
     let row = |id, icon, label: String| MenuEntry::Row(MenuItem::new(id, icon, label));
@@ -124,6 +125,18 @@ pub fn chart_entries(
     let mut entries = Vec::new();
     if !compact {
         entries.push(row(live_id!(reset), Icon::Undo, text(Message::ResetView)));
+        if prices_set {
+            entries.push(row(
+                live_id!(fit_prices),
+                Icon::ArrowUpDown,
+                text(Message::FitPrices),
+            ));
+        }
+        entries.push(row(
+            live_id!(go_to_date),
+            Icon::CalendarDays,
+            text(Message::GoToDate),
+        ));
     }
     if let Some(price) = price {
         let label = text(Message::CopyPrice).replace("{}", price);

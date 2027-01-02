@@ -537,6 +537,8 @@ impl CandleChart {
 
     fn paint_legend(&mut self, cx: &mut Cx2d, look: &Look) {
         if self.paint_legend_beside(cx, look) {
+            let top = self.plot.pos.y + self.corners[0] + LEGEND.1;
+            self.paint_study_legend(cx, look, top);
             return;
         }
         let start = self.plot.pos + dvec2(LEGEND.0, LEGEND.1 + self.corners[0]);
@@ -571,6 +573,7 @@ impl CandleChart {
             }
             y += LEGEND_LINE;
         }
+        self.paint_study_legend(cx, look, y + 2.0);
     }
 
     /// In the row of the corners, between them: in one line, else in two. Says whether it fits.

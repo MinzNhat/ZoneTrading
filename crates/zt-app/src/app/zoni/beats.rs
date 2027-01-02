@@ -86,6 +86,10 @@ impl App {
                     beat(Aim::Row(INTERVAL_POP, row), Deed::DoClose(INTERVAL_POP)),
                 ]
             }
+            Command::Timeframe { timeframe, .. } => {
+                self.beats_timeframe(cx, target_place, *timeframe)
+            }
+            Command::ZoomChart { on, .. } => self.beats_zoom(cx, target_place, *on),
             Command::ChartType { kind, .. }
                 if seen(self, ids!(kind_pick))
                     && (!matches!(kind, ChartKind::Footprint | ChartKind::Heatmap)
@@ -213,6 +217,61 @@ impl App {
     }
 
     /// Plans pointer beats for choosing a preset or drawn chart layout.
+    /// A timeframe through the chart's own picker when there are several charts, else
+    /// through its button on the toolbar.
+    fn beats_timeframe(&mut self, cx: &mut Cx, place: usize, timeframe: Timeframe) -> Vec<Beat> {
+        let picker = ids!(timeframe);
+        let mut pane_seen = false;
+        if self.charts(cx).len() > 1 {
+            self.with_pane(cx, place, |cx, pane| {
+                pane_seen = pane.spot(cx, picker).is_some()
+            });
+        }
+        if pane_seen {
+            let row = LiveId::from_str(timeframe.as_str());
+            return vec![
+                beat(Aim::Pane(picker), Deed::PaneOpen(picker)),
+                beat(Aim::PaneRow(picker, row), Deed::PaneDoClose(picker)),
+            ];
+        }
+        let button = INTERVALS
+            .into_iter()
+            .zip(Timeframe::all())
+            .find(|(_, one)| *one == timeframe)
+            .map(|(id, _)| id)
+            .filter(|id| {
+                let widget = self.ui.widget(cx, id);
+                let rect = widget.area().rect(cx);
+                widget.visible() && rect.size.x > 1.0 && rect.size.y > 1.0
+            });
+        match button {
+            Some(button) => vec![beat(Aim::Widget(button), Deed::Do)],
+            None => vec![beat(Aim::Chart, Deed::Do)],
+        }
+    }
+
+    /// Enlarging or shrinking a chart presses its button in the chart's corner, when that
+    /// changes anything.
+    fn beats_zoom(&mut self, cx: &mut Cx, place: usize, on: bool) -> Vec<Beat> {
+        let solo = self.with_grid(cx, |_, grid| grid.solo()).flatten();
+        let pressed = match (on, solo) {
+            (true, Some(shown)) => shown != place,
+            (true, None) => true,
+            (false, shown) => shown.is_some(),
+        };
+        let place = if on { place } else { solo.unwrap_or(place) };
+        let button = ids!(expand_button);
+        let mut seen = false;
+        if pressed && self.charts(cx).len() > 1 {
+            self.with_pane(cx, place, |cx, pane| seen = pane.spot(cx, button).is_some());
+        }
+        if seen {
+            vec![beat(Aim::Pane(button), Deed::Do)]
+        } else {
+            vec![beat(Aim::Chart, Deed::Do)]
+        }
+    }
+
     fn beats_layout(&self, layout: &AiLayout) -> Vec<Beat> {
         let open = beat(Aim::Widget(ids!(arrangement)), Deed::Open(LAYOUT_POP));
         match layout {

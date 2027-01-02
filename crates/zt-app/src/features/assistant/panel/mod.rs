@@ -176,6 +176,9 @@ mod dsl {
                             flow: Right spacing: 4
                             align: Align{x: 0.0 y: 0.5}
                             attach := ZtIconButton{ width: 28 height: 28 icon: IconName.Plus radius: 6 tone: Tone.Muted icon_size: 15 }
+                            // On or off by a press; lit while the agent's changes skip the
+                            // pointer. Only the person changes it.
+                            skip_motion := ZtButton{ width: Fit height: 26 radius: 6 padding_x: 8 gap: 5 size: 10.5 variant: ButtonVariant.Ghost tone: Tone.Muted icon: IconName.Zap icon_size: 12 }
                             View{ width: Fill height: Fill }
                             quick_model := ZtSearchSelect{
                                 trigger_button.width: Fit
@@ -184,7 +187,7 @@ mod dsl {
                                 trigger_button.variant: ButtonVariant.Ghost
                                 content.width: 300
                             }
-                            send := ZtButton{ width: 28 height: 28 padding_x: 0 radius: 7 justify: 0.5 variant: ButtonVariant.Primary icon: IconName.Send icon_size: 13 }
+                            send := ZtButton{ width: 28 height: 28 padding_x: 0 radius: 14 justify: 0.5 variant: ButtonVariant.Primary icon: IconName.ArrowUp icon_size: 15 icon_stroke: 2.2 }
                         }
                         }
                     }
@@ -366,6 +369,8 @@ pub enum AssistantAction {
     McpCopy,
     McpPrompt,
     McpOff,
+    /// The agent's changes happen at once, or with Zoni's pointer.
+    McpQuick(bool),
     #[default]
     None,
 }
@@ -403,6 +408,8 @@ pub struct PanelState<'a> {
     pub mcp_on: bool,
     /// The person has an MCP link.
     pub mcp_link: bool,
+    /// The agent's changes happen at once, without Zoni's pointer.
+    pub mcp_quick: bool,
 }
 
 const CARD: DVec2 = DVec2 { x: 372.0, y: 540.0 };
@@ -497,6 +504,9 @@ pub struct AssistantPanel {
     /// Active tab inside settings: 0 = API key, 1 = MCP.
     #[rust]
     settings_tab: usize,
+    /// The agent's changes skip Zoni's pointer, as the person chose.
+    #[rust]
+    mcp_quick: bool,
     #[rust]
     drag: Option<(DVec2, DVec2, bool)>,
     #[rust]
@@ -1027,6 +1037,9 @@ impl Widget for AssistantPanel {
         if button(cx, &self.view, ids!(mcp_off)) {
             self.report(cx, AssistantAction::McpOff);
         }
+        if button(cx, &self.view, ids!(skip_motion)) {
+            self.report(cx, AssistantAction::McpQuick(!self.mcp_quick));
+        }
         let pickers: [(&[LiveId], &[LiveId]); 2] = [
             (ids!(model), ids!(model.menu)),
             (ids!(quick_model), ids!(quick_model.menu)),
@@ -1044,6 +1057,17 @@ impl Widget for AssistantPanel {
     }
 
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
+        // The lit tab and the page under it always agree, whatever reset either.
+        let tab = self.settings_tab;
+        self.view
+            .zt_strip(cx, ids!(settings_tabs))
+            .set_chosen(cx, tab);
+        self.view
+            .widget(cx, ids!(tab_api_key))
+            .set_visible(cx, tab == 0);
+        self.view
+            .widget(cx, ids!(tab_mcp))
+            .set_visible(cx, tab == 1);
         let room = cx.turtle().rect();
         let Some(mut layer) = self.layer.take() else {
             return self.draw_card(cx, scope, walk, room);

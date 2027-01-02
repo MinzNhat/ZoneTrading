@@ -297,6 +297,79 @@ pub fn flag(b: &mut Builder<'_, '_>) -> Option<()> {
     Some(())
 }
 
+/// A picture centred on its point, as large and as turned as it was left. Chosen, it shows
+/// its frame with four corners that make it larger or smaller and a knob above that turns it.
+pub fn sticker(b: &mut Builder<'_, '_>) -> Option<()> {
+    let at = b.anchor(TimeKey::First)?;
+    let emoji = b.drawing.word("sticker").filter(|one| !one.is_empty())?;
+    let side = sticker_side(b.drawing);
+    let angle = b.drawing.number("angle").unwrap_or(0.0);
+    let turn = |x: f64, y: f64| {
+        let (c, s) = (angle.cos(), angle.sin());
+        at.moved(x * c - y * s, x * s + y * c)
+    };
+    let label = Label {
+        text: emoji,
+        at,
+        align: (Align::Middle, Align::Middle),
+        size: side * STICKER_FONT,
+        bold: false,
+        colour: WHITE,
+        card: None,
+    };
+    b.label_rotated(label, at, angle, None);
+    let half = side * 0.5;
+    let corners = [
+        turn(-half, -half),
+        turn(half, -half),
+        turn(half, half),
+        turn(-half, half),
+    ];
+    b.covers(at, corners.to_vec());
+    if b.looks.chosen {
+        let pen = Pen {
+            colour: [0.53, 0.55, 0.6, 0.9],
+            width: 1.0,
+            dash: Dash::Dashed,
+        };
+        b.outline(&corners, pen, true);
+        let above = turn(0.0, -half - STICKER_TURN);
+        b.trace(&[turn(0.0, -half), above], pen, false);
+        b.knob(Grip::Turn, above);
+    }
+    for corner in corners {
+        b.knob(Grip::Scale, corner);
+    }
+    b.moves(Grip::Body);
+    Some(())
+}
+
+/// How far above its frame the knob that turns a sticker sits.
+const STICKER_TURN: f64 = 18.0;
+/// The emoji's font size for a frame of one pixel: its glyph nearly fills the frame.
+const STICKER_FONT: f64 = 0.78;
+
+/// The side of a sticker's frame in pixels: its size in the settings, times how much its corners
+/// made it larger or smaller.
+pub fn sticker_side(drawing: &super::Drawing) -> f64 {
+    let side = sticker_base(drawing) * drawing.number("stickerScale").unwrap_or(1.0);
+    side.clamp(STICKER_LEAST, STICKER_MOST)
+}
+
+/// The side of a sticker of this size in the settings, before its corners were dragged.
+pub fn sticker_base(drawing: &super::Drawing) -> f64 {
+    let word = match drawing.word("size") {
+        Some("small") => 0.7,
+        Some("large") => 1.5,
+        _ => 1.0,
+    };
+    34.0 * word
+}
+
+/// The smallest and the largest frame of a sticker.
+pub const STICKER_LEAST: f64 = 12.0;
+pub const STICKER_MOST: f64 = 480.0;
+
 /// The look of a label: its ground and its words.
 struct Plate {
     ground: Colour,

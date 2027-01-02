@@ -10,6 +10,7 @@ pub mod quote;
 pub mod review;
 pub mod risk;
 pub mod slider;
+pub mod symbol_card;
 pub mod table;
 pub mod ticket;
 
@@ -66,6 +67,7 @@ pub fn script_mod(vm: &mut ScriptVm) {
     table::script_mod(vm);
     calendar::script_mod(vm);
     slider::script_mod(vm);
+    symbol_card::script_mod(vm);
     form::script_mod(vm);
     quote::script_mod(vm);
     review::script_mod(vm);

@@ -331,7 +331,8 @@ impl App {
     /// With the browser tab hidden, frames stop and timers run about once a minute: every
     /// queued step then runs at once, without Zoni's pointer, so no call waits for an answer.
     pub(in crate::app) fn run_ai_hidden(&mut self, cx: &mut Cx) {
-        if !self.zoni.assistant.hidden {
+        // Also when the person turned Zoni's animation off beside the chat input.
+        if !self.zoni.assistant.hidden && !self.prefs.zoni_quick {
             return;
         }
         for _ in 0..64 {

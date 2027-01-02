@@ -14,8 +14,13 @@ const BUTTON: f64 = 24.0;
 const EMPTY: f64 = 96.0;
 /// A section header row (watchlist groups).
 const SECTION: f64 = 22.0;
+
+/// How far down the table the line under its first `rows` plain rows is.
+pub fn line_after(rows: usize) -> f64 {
+    HEAD + rows as f64 * ROW
+}
 /// The star column at the left of the watchlist.
-const STAR: f64 = 26.0;
+const STAR: f64 = 30.0;
 
 #[rustfmt::skip]
 mod dsl {
@@ -195,7 +200,7 @@ impl TradeTable {
     }
 
     fn on_star(&self, cx: &Cx, point: Vec2d) -> bool {
-        self.starred() && point.x - self.draw_area.area().rect(cx).pos.x < STAR + 4.0
+        self.starred() && point.x - self.draw_area.area().rect(cx).pos.x < STAR + 6.0
     }
 
     fn point_at(&mut self, cx: &mut Cx, spot: Option<(usize, usize)>, row: Option<usize>) {
@@ -371,7 +376,7 @@ impl TradeTable {
         }
         if let Some(chosen) = row.star {
             let place = rect(
-                ctx.area.pos.x + 8.0,
+                ctx.area.pos.x + 12.0,
                 top + (ctx.row_height - 13.0) * 0.5,
                 13.0,
                 13.0,

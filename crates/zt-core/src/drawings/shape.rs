@@ -152,6 +152,10 @@ pub enum Grip {
     Path(usize),
     /// The card of a note, at the end of its connector.
     Card,
+    /// A corner of a sticker's frame: it makes it larger or smaller around its centre.
+    Scale,
+    /// The knob above a sticker: it turns it around its centre.
+    Turn,
 }
 
 /// How a drawing is shown now.
@@ -902,6 +906,7 @@ impl Shape {
             Kind::PriceLabel => annotations::price_label(b),
             Kind::Signpost => annotations::signpost(b),
             Kind::Flag => annotations::flag(b),
+            Kind::Sticker => annotations::sticker(b),
             Kind::BarsPattern => annotations::bars(b),
             Kind::AnchoredVwap => volume::average(b),
             Kind::FixedProfile => volume::profile(b, true),

@@ -436,7 +436,7 @@ pub fn defaults(drawing: &Drawing) -> Option<Value> {
         "arrow-mark-up" | "arrow-mark-down" => {
             json!({ "size": "normal", "textPosition": "tail" })
         }
-        "flag-mark" => json!({ "size": "normal" }),
+        "flag-mark" | "sticker" => json!({ "size": "normal" }),
         "callout" => card(false, BLUE),
         "comment" => card(true, own(BLUE).colour),
         "price-label" => json!({

@@ -297,6 +297,16 @@ impl ZtStripRef {
         }
     }
 
+    /// Lights one choice, keeping the choices.
+    pub fn set_chosen(&self, cx: &mut Cx, chosen: usize) {
+        if let Some(mut strip) = self.borrow_mut() {
+            if strip.chosen != chosen {
+                strip.chosen = chosen;
+                strip.redraw(cx);
+            }
+        }
+    }
+
     /// Where a choice is on the window, scrolled into sight first; `None` while not drawn.
     pub fn spot(&self, cx: &mut Cx, index: usize) -> Option<Rect> {
         let mut strip = self.borrow_mut()?;

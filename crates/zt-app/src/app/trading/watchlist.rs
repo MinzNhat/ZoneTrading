@@ -71,6 +71,23 @@ impl App {
         list
     }
 
+    /// A guest on a wide screen first sees the watchlist at the right, once the last session is
+    /// known to be none.
+    pub(in crate::app) fn open_guest_watchlist(&mut self, cx: &mut Cx) {
+        if self.prefs.guest_watch_done || self.auth.is_restoring() {
+            return;
+        }
+        self.prefs.guest_watch_done = true;
+        let guest = self.auth.bearer().is_none() && self.auth.account().is_none();
+        if guest && !self.is_narrow(cx) && !self.panels.trade_open {
+            self.panels.trade_open = true;
+            use crate::features::trading::TradeTicketWidgetRefExt;
+            let ticket = self.ui.trade_ticket(cx, ids!(trade_ticket));
+            ticket.set_side(cx, crate::features::trading::Side::Watch);
+            self.refresh_replay(cx);
+        }
+    }
+
     pub(in crate::app) fn instrument(&self, id: &str) -> Option<&Symbol> {
         self.market.find(id)
     }

@@ -1,7 +1,7 @@
 use super::{theme_colour, CandleChart, AXIS_TEXT, ZONE_WIDTH};
 
 /// How fast the eased price range catches up during a wheel zoom, in seconds.
-const SCALE_EASE: f64 = 0.06;
+const SCALE_EASE: f64 = 0.035;
 use crate::i18n::Message;
 use makepad_widgets::*;
 use std::ops::Range;

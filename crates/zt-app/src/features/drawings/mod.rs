@@ -5,6 +5,7 @@ mod controller;
 mod looks;
 mod notice;
 mod rail;
+mod stickers;
 mod templates;
 mod tools;
 mod tree;
@@ -27,6 +28,7 @@ use zt_ui::components::{Icon, MenuEntry, MenuItem};
 
 pub fn script_mod(vm: &mut ScriptVm) {
     tools::script_mod(vm);
+    stickers::script_mod(vm);
     rail::script_mod(vm);
     tree::script_mod(vm);
     templates::script_mod(vm);

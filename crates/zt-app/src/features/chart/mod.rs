@@ -123,12 +123,17 @@ pub fn theme_colour(key: Key, palette: &Palette, ground: Option<Rgba>) -> Rgba {
     }
 }
 
+/// Pages of older candles Go to date loads at most to reach its moment.
+const GO_TO_PAGES: u32 = 60;
+
 #[derive(Clone, Debug, Default)]
 pub enum ChartAction {
     #[default]
     None,
     /// The user is close to the oldest loaded bar.
     NeedHistory,
+    /// Its time axis moved: the time at the right edge, and seconds per pixel.
+    TimeView(f64, f64),
     BenchDone(BenchReport),
     /// A candle was chosen for the replay to start after: when it closed.
     Picked(i64),
@@ -242,6 +247,16 @@ pub struct CandleChart {
     timeframe: Option<Timeframe>,
     #[rust]
     view: Viewport,
+    /// It tells where its time axis is whenever that moves, for charts shown beside it.
+    #[rust]
+    time_link: bool,
+    /// The bar place at the right edge and the bar width last told or taken.
+    #[rust]
+    linked_at: Option<(f64, f64)>,
+    /// A moment asked for with Go to date, with the pages of older candles still allowed to
+    /// reach it.
+    #[rust]
+    going_to: Option<(i64, u32)>,
     /// Highest and lowest price on screen once the person dragged them; else they fit the candles.
     #[rust]
     prices: Option<(f64, f64)>,
@@ -773,8 +788,136 @@ impl CandleChart {
         self.redraw(cx);
     }
 
+    /// Tells where its time axis is whenever that moves, or stops telling. Only the `lead`
+    /// tells where it is at once; the others wait until they are moved.
+    pub fn set_time_link(&mut self, on: bool, lead: bool) {
+        if self.time_link == on {
+            return;
+        }
+        self.time_link = on;
+        self.linked_at = (!lead).then_some((self.view.right, self.view.spacing));
+    }
+
+    /// The time at a bar place, also between bars and beyond the first and the last.
+    fn time_at_place(&self, place: f64) -> Option<f64> {
+        let bar = self.bar_seconds().max(1) as f64;
+        let (first, last) = (self.candles.first()?, self.candles.last()?);
+        let newest = (self.candles.len() - 1) as f64;
+        if place <= 0.0 {
+            return Some(first.time.value() as f64 + place * bar);
+        }
+        if place >= newest {
+            return Some(last.time.value() as f64 + (place - newest) * bar);
+        }
+        let index = place.floor() as usize;
+        let time = self.candles[index].time.value() as f64;
+        Some(time + (place - index as f64) * bar)
+    }
+
+    /// The bar place of a time; a time in a gap (a weekend) lies at the end of the bar before.
+    fn place_at_time(&self, time: f64) -> Option<f64> {
+        let bar = self.bar_seconds().max(1) as f64;
+        let first = self.candles.first()?.time.value() as f64;
+        if time <= first {
+            return Some((time - first) / bar);
+        }
+        let after = self
+            .candles
+            .partition_point(|one| (one.time.value() as f64) <= time);
+        let index = after - 1;
+        let start = self.candles[index].time.value() as f64;
+        let within = (time - start) / bar;
+        let within = if after == self.candles.len() {
+            within
+        } else {
+            within.min(1.0)
+        };
+        Some(index as f64 + within)
+    }
+
+    /// Where its time axis is: the time at the right edge, and seconds per pixel.
+    fn time_view(&self) -> Option<(f64, f64)> {
+        let right = self.time_at_place(self.view.right)?;
+        let bar = self.bar_seconds().max(1) as f64;
+        Some((right, bar / self.view.spacing.max(0.01)))
+    }
+
+    /// Shows the same moments as another chart: the same time at the right edge, as many
+    /// seconds across each pixel as the bar widths allow.
+    pub fn set_time_view(&mut self, cx: &mut Cx, right: f64, seconds_per_pixel: f64) {
+        if self.candles.is_empty() || !right.is_finite() || seconds_per_pixel <= 0.0 {
+            return;
+        }
+        let bar = self.bar_seconds().max(1) as f64;
+        let Some(place) = self.place_at_time(right) else {
+            return;
+        };
+        self.view
+            .stretch(bar / seconds_per_pixel, self.candles.len());
+        self.view.right = place;
+        self.view.resize(self.plot.size.x, self.candles.len());
+        self.linked_at = Some((self.view.right, self.view.spacing));
+        self.redraw(cx);
+    }
+
+    fn tell_time_view(&mut self, cx: &mut Cx) {
+        if !self.time_link || self.plot.size.x <= 0.0 || self.candles.is_empty() {
+            return;
+        }
+        let now = (self.view.right, self.view.spacing);
+        let moved = self.linked_at.is_none_or(|(right, spacing)| {
+            (right - now.0).abs() > 1e-4 || (spacing - now.1).abs() > 1e-4
+        });
+        if !moved {
+            return;
+        }
+        self.linked_at = Some(now);
+        if let Some((right, seconds)) = self.time_view() {
+            cx.widget_action(self.uid, ChartAction::TimeView(right, seconds));
+        }
+    }
+
+    /// The person set the prices on screen; else they fit the candles.
+    pub fn prices_set(&self) -> bool {
+        self.prices.is_some()
+    }
+
+    /// The prices fit the candles on screen again.
+    pub fn fit_prices(&mut self, cx: &mut Cx) {
+        self.prices = None;
+        self.redraw(cx);
+    }
+
+    /// Shows the bar of this moment in the middle, loading older candles until it is there.
+    pub fn go_to(&mut self, cx: &mut Cx, time_secs: i64) {
+        self.going_to = Some((time_secs, GO_TO_PAGES));
+        self.step_go_to(cx);
+    }
+
+    fn step_go_to(&mut self, cx: &mut Cx) {
+        let Some((target, pages)) = self.going_to else {
+            return;
+        };
+        let Some(oldest) = self.oldest_time() else {
+            return;
+        };
+        if target >= oldest || pages == 0 {
+            self.going_to = None;
+            self.prices = None;
+            self.jump_to_time(cx, target.max(oldest));
+            return;
+        }
+        // Older than what is here: show the start, which asks for the page before it.
+        self.going_to = Some((target, pages - 1));
+        let shown = (self.plot.size.x / self.view.spacing.max(2.0)).max(10.0);
+        self.view.right = shown * 0.5;
+        self.redraw(cx);
+        self.request_history(cx);
+    }
+
     /// Replaces the data and returns to the default view.
     pub fn set_candles(&mut self, cx: &mut Cx, timeframe: Timeframe, candles: Vec<Candle>) {
+        self.going_to = None;
         self.timeframe = Some(timeframe);
         self.candles = candles;
         if let Some(until) = self.replay_until() {
@@ -792,6 +935,11 @@ impl CandleChart {
     /// Adds older candles without moving the visible ones. An empty page ends the history.
     pub fn prepend(&mut self, cx: &mut Cx, older: &[Candle]) {
         if older.is_empty() {
+            // The history ends before the moment asked for: its start is as near as it gets.
+            if let Some((target, _)) = self.going_to {
+                self.going_to = Some((target, 0));
+                self.step_go_to(cx);
+            }
             return;
         }
         let merged = merge_history(&self.candles, older);
@@ -807,6 +955,7 @@ impl CandleChart {
         self.history_requested = false;
         self.history_retried = false;
         self.redraw(cx);
+        self.step_go_to(cx);
     }
 
     /// The last page of older candles did not come: asked once more a little later if the
@@ -1090,6 +1239,7 @@ impl Widget for CandleChart {
             self.prices = None;
             self.needs_reset = false;
         }
+        self.tell_time_view(cx);
         self.smoothed = match self.kind {
             ChartKind::HeikinAshi => smooth(&self.candles),
             _ => Vec::new(),

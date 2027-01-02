@@ -179,6 +179,13 @@ pub enum Command {
     Layout(Layout),
     /// Counted from 0.
     FocusChart(usize),
+    /// Enlarges one chart of several over the others, or gives the room back to all.
+    ZoomChart {
+        /// The chart, counted from 0; `None` is the active chart.
+        chart: Option<usize>,
+        /// Enlarged; otherwise back among the others.
+        on: bool,
+    },
     /// Sets the timeframe of a chart.
     Timeframe {
         /// The chart, counted from 0; `None` is the active chart.
@@ -329,7 +336,8 @@ impl Command {
     pub fn chart(&self) -> Option<usize> {
         match self {
             Self::FocusChart(chart) => Some(*chart),
-            Self::Timeframe { chart, .. }
+            Self::ZoomChart { chart, .. }
+            | Self::Timeframe { chart, .. }
             | Self::ChartType { chart, .. }
             | Self::Symbol { chart, .. }
             | Self::WritePine { chart, .. }
@@ -522,6 +530,14 @@ impl Command {
             Self::FocusChart(chart) => say(
                 format!("Select chart {}", chart + 1),
                 format!("Chọn chart {}", chart + 1),
+            ),
+            Self::ZoomChart { chart, on: true } => say(
+                format!("Enlarge chart{}", on(chart)),
+                format!("Phóng to chart{}", on(chart)),
+            ),
+            Self::ZoomChart { on: false, .. } => say(
+                "Back to all charts".to_string(),
+                "Trở lại tất cả chart".to_string(),
             ),
             Self::Timeframe { chart, timeframe } => say(
                 format!("Timeframe {}{}", timeframe.as_str(), on(chart)),
@@ -758,6 +774,19 @@ pub fn specs() -> Vec<ToolSpec> {
             name: "focus_chart",
             description: "Make one chart of the layout the active one.",
             schema: object(json!({ "chart": chart_field() }), &["chart"]),
+        },
+        ToolSpec {
+            name: "zoom_chart",
+            description: "With several charts, enlarge one over the others (the Z key) so the work, \
+                such as drawing, happens on it alone; `zoom: false` gives the room back to all. \
+                The layout and the other charts stay as they are.",
+            schema: object(
+                json!({
+                    "chart": chart_field(),
+                    "zoom": { "type": "boolean", "description": "true to enlarge (the default), false to go back to all charts" }
+                }),
+                &[],
+            ),
         },
         ToolSpec {
             name: "set_timeframe",
@@ -1111,6 +1140,14 @@ pub fn parse(name: &str, input: &Value) -> Result<Command, String> {
             }
         }
         "focus_chart" => Command::FocusChart(chart(input)?.ok_or("missing `chart`")?),
+        "zoom_chart" => Command::ZoomChart {
+            chart: chart(input)?,
+            on: match input.get("zoom") {
+                None | Some(Value::Null) => true,
+                Some(Value::Bool(on)) => *on,
+                Some(_) => return Err("`zoom` must be true or false".into()),
+            },
+        },
         "set_timeframe" => {
             let typed = text(input, "timeframe")?;
             let timeframe = Timeframe::parse(typed)

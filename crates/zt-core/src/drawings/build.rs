@@ -225,6 +225,7 @@ fn look(tool: Tool, first: &Anchor, second: &Anchor, plane: &Plane<'_>) -> Value
         }),
         "note" => note(None),
         "price-note" => note(Some(plane.price_text(first.price))),
+        "sticker" => json!({ "sticker": super::stickers::FIRST_STICKER, "size": "normal" }),
         "long-position" => trade(true, first, second, plane),
         "short-position" => trade(false, first, second, plane),
         id if tool.is_path() => match id.strip_prefix("elliott-") {

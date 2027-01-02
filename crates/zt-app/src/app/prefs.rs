@@ -32,6 +32,16 @@ pub(in crate::app) struct PrefsDesk {
     pub(in crate::app) bar: BarTimeframes,
     /// How large the interface is drawn on this device.
     pub(in crate::app) scale: zt_application::preferences::ui_scale::UiScale,
+    /// Several charts share one time axis, kept on this device.
+    pub(in crate::app) link_time: bool,
+    /// Zoni's changes (API key or MCP agent) happen at once, without the pointer; only the
+    /// person sets it.
+    pub(in crate::app) zoni_quick: bool,
+    /// Where the desktop window was left, kept on this device.
+    pub(in crate::app) window_store: LocalStore,
+    pub(in crate::app) window_place: Option<super::window_place::Placement>,
+    /// Whether a guest's first look at the charts opened the watchlist yet.
+    pub(in crate::app) guest_watch_done: bool,
 }
 
 impl Default for PrefsDesk {
@@ -55,6 +65,11 @@ impl Default for PrefsDesk {
             zone: String::from("UTC"),
             bar: Default::default(),
             scale: Default::default(),
+            link_time: false,
+            zoni_quick: false,
+            guest_watch_done: false,
+            window_store: LocalStore::new("window"),
+            window_place: None,
         }
     }
 }

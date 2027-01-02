@@ -57,7 +57,7 @@ const fn pattern(id: &'static str, count: usize) -> Tool {
 pub const MEASURE: Tool = two("measure");
 
 /// Every group of the rail, in order.
-pub const GROUPS: [Group; 7] = [
+pub const GROUPS: [Group; 8] = [
     Group {
         id: "lines",
         tools: &[
@@ -170,6 +170,11 @@ pub const GROUPS: [Group; 7] = [
             one("signpost"),
             one("flag-mark"),
         ],
+    },
+    // A picture put on the chart: its button opens the picker of emoji.
+    Group {
+        id: "stickers",
+        tools: &[one("sticker")],
     },
 ];
 

@@ -6,6 +6,28 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-02
+
+### Added
+- Several charts: a button at the right end of a chart's header (or the Z key) enlarges it over the others, growing from its place with the other charts dimmed around it; Z again, the button, or a press outside gives the room back.
+- Several charts: "Link time" keeps their time axes in step; the whole row in the layout menu turns it on or off.
+- Go to date, and an automatic price scale item, in the chart's menu.
+- Drawing tool "Icon": one button on the toolbar opens a picker of emoji by group, like TradingView. A placed icon has four corners to scale it and a knob to rotate it; the last one chosen is kept for the next.
+- The crosshair legend shows the values of the indicators on the chart.
+- The window opens where and at the size it was closed.
+- Watchlist: opens by default for guests; a card under the list shows the symbol, where it comes from, the price, the day's change and how it did over 1W, 1M, 3M, 6M, YTD and 1Y. The market filter is an icon at the end of the search.
+- MCP: `zoom_chart` enlarges one chart of several (or gives the room back) so an agent can work on it alone; `get_state` tells which chart is enlarged. Changing a timeframe now opens that chart's own timeframe menu, or presses its toolbar button, instead of only pressing the chart.
+- Zoni: "Skip animations", an on/off button beside the chat input: Zoni's changes, from an API key or an MCP agent, happen at once, without its pointer. Only the person changes it; an MCP agent reads it in `get_state`.
+
+### Changed
+- The DOM opens scrolled to where the asks meet the bids; your own scrolling is left alone after.
+- Zoni's send button is a round arrow.
+- Wheel zoom on the price axis eases less, so it no longer floats up and down.
+- The chosen drawing tool's corner arrow takes the accent colour too.
+
+### Fixed
+- Zoni settings: the lit tab and the page under it could disagree (Key lit, MCP page shown).
+
 ## [1.2.1] - 2027-01-02
 
 ### Fixed
