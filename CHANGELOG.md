@@ -6,6 +6,8 @@ All notable changes are written here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-02
+
 ### Fixed
 - Orders reach the MT5 terminal sooner: the host's price reads take the terminal at the front of its queue, and an order took it at the normal place behind them, waiting behind up to eight reads (or a quarter of a second) before it was sent. It now queues at the front too, in the order it came.
 - Watchlist: the Binance rows on screen get their bid and ask pushed by Binance over one socket per market, as they change, instead of two symbols asked each second (twelve rows took six seconds to fill, and each then changed only every six seconds). It goes straight to Binance, never through the host.
