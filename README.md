@@ -5,38 +5,57 @@
 <h1 align="center">ZoneTrading</h1>
 
 <p align="center">
-  <strong>Open-source charting &amp; trading terminal built in Rust for Windows, Android, and Web.</strong><br>
-  Your own MT5, a clean-room Pine Script engine, and Zoni - an AI assistant that works the chart for you.
+  <strong>Free, open-source charting with order flow, MT5 trading and an AI that drives the chart.</strong><br>
+  Footprint and liquidity heatmap, Pine Script v4 to v6, your own MetaTrader 5, and Zoni, an
+  assistant that opens settings and draws analysis with its own cursor. Windows, Android and the web.
 </p>
 
 <p align="center">
-  <strong>English</strong> &nbsp;·&nbsp;
-  <a href="README.vi.md">Tiếng Việt</a> &nbsp;·&nbsp;
-  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest">Download Latest</a> &nbsp;·&nbsp;
-  <a href="https://zonetrading.zone-trading.workers.dev">Live Demo</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://zonetrading.zone-trading.workers.dev"><strong>Try it in the browser</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest">Download</a> &nbsp;·&nbsp;
+  <a href="#why-zonetrading">Why ZoneTrading</a> &nbsp;·&nbsp;
+  <a href="docs/self-hosting.md">Self-hosting</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
+  <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
 <p align="center">
-  <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white">
-  <img alt="Android ARM64" src="https://img.shields.io/badge/Android-ARM64-3DDC84?style=flat-square&logo=android&logoColor=white">
-  <img alt="WebAssembly" src="https://img.shields.io/badge/Web-WebAssembly-654FF0?style=flat-square&logo=webassembly&logoColor=white">
-  <img alt="Rust 1.100+" src="https://img.shields.io/badge/Rust-1.100%2B-DEA584?style=flat-square&logo=rust&logoColor=black">
-  <img alt="UI: Makepad" src="https://img.shields.io/badge/UI-Makepad-0EA5E9?style=flat-square">
-  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-2563EB?style=flat-square"></a>
-  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/MinzNhat/ZoneTrading?label=Release&color=10B981&style=flat-square"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/MinzNhat/ZoneTrading?label=release&color=10B981&style=flat-square"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/MinzNhat/ZoneTrading/total?style=flat-square&color=0EA5E9"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/MinzNhat/ZoneTrading?style=flat-square&color=F59E0B"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2563EB?style=flat-square"></a>
+  <img alt="Windows | Android | Web" src="https://img.shields.io/badge/Windows%20%7C%20Android%20%7C%20Web-lightgrey?style=flat-square">
+  <img alt="Built with Rust and Makepad" src="https://img.shields.io/badge/Rust%20%2B%20Makepad-DEA584?style=flat-square&logo=rust&logoColor=black">
 </p>
 
 <p align="center">
-  <img src="docs/images/landing.webp" alt="ZoneTrading: free charts on Windows, Android and the web" width="100%">
+  <img src="docs/images/zoni-multi-agent.webp" alt="ZoneTrading multi-chart workspace on XAUUSD with Zoni's analysis drawn on the charts" width="100%">
 </p>
 
----
+## Why ZoneTrading
 
-> **ZoneTrading** - everything ZoneTrading does is built from this repository: the chart
-> app, Admin launcher, self-hosted server and MT5 connector. Download the Windows Admin installer
-> from [Releases](https://github.com/MinzNhat/ZoneTrading/releases/latest) or build from source
-> below.
+- **Order flow for free.** Footprint (bid x ask, delta, POC, imbalances), a Bookmap-style
+  liquidity heatmap and volume bubbles, from real MT5 depth or Binance's order book.
+- **Trade your own MT5.** A small connector links the MT5 on your PC, so the chart, your phone or
+  a browser can place and manage orders on that account. Your MT5 login never leaves your PC.
+- **Pine Script that runs on your machine.** A clean-room engine for Pine v4 to v6 with plots,
+  tables, drawings and strategies. Nothing is uploaded.
+- **Zoni, an AI that works the app.** Ask for a workspace, a timeframe or an analysis: its own
+  cursor opens the menus and draws with the real tools. Use your own AI key or any MCP client.
+  It never places orders.
+- **Yours to run.** AGPL-3.0, no paywalled features. Host it for yourself and a few friends, or
+  try the shared demo in the browser.
+
+| | ZoneTrading | Typical paid charting platform |
+|---|---|---|
+| Price | Free, open source (AGPL-3.0) | Monthly plans; order flow on upper tiers |
+| Footprint and liquidity heatmap | Included | Paid tier or add-on |
+| MetaTrader 5 trading on the chart | Built in, through your own PC | Usually not available |
+| Pine Script | Runs locally (v4 to v6) | On the vendor's servers |
+| AI that drives the app (MCP) | Built in, your own key | Not available |
+| Your data | On your own host | On the vendor's cloud |
+
+ZoneTrading is an independent project and is not affiliated with TradingView or MetaQuotes.
 
 ## Features
 
@@ -240,6 +259,16 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 - **Bugs and feature requests**: [GitHub Issues](https://github.com/MinzNhat/ZoneTrading/issues)
 - **Security problems**: report privately, see [SECURITY.md](SECURITY.md)
 - **Try it**: [zonetrading.zone-trading.workers.dev](https://zonetrading.zone-trading.workers.dev)
+
+## Star History
+
+<a href="https://www.star-history.com/#MinzNhat/ZoneTrading&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date" />
+  </picture>
+</a>
 
 ## License
 

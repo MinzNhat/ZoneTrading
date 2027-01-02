@@ -5,38 +5,57 @@
 <h1 align="center">ZoneTrading</h1>
 
 <p align="center">
-  <strong>Nền tảng chart &amp; giao dịch mã nguồn mở viết bằng Rust cho Windows, Android và Web.</strong><br>
-  Kết nối MT5 của chính bạn, engine Pine Script tự viết, và trợ lý AI Zoni thao tác trực tiếp trên chart.
+  <strong>Chart miễn phí, mã nguồn mở: order flow, giao dịch MT5 và trợ lý AI tự thao tác trên chart.</strong><br>
+  Footprint và heatmap thanh khoản, Pine Script v4 đến v6, MetaTrader 5 của chính bạn, và Zoni, trợ lý
+  tự mở cài đặt và vẽ phân tích bằng con trỏ riêng. Chạy trên Windows, Android và web.
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> &nbsp;·&nbsp;
-  <strong>Tiếng Việt</strong> &nbsp;·&nbsp;
-  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest">Tải bản mới nhất</a> &nbsp;·&nbsp;
-  <a href="https://zonetrading.zone-trading.workers.dev">Dùng thử Web</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://zonetrading.zone-trading.workers.dev"><strong>Dùng thử trên trình duyệt</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest">Tải về</a> &nbsp;·&nbsp;
+  <a href="#vì-sao-chọn-zonetrading">Vì sao chọn ZoneTrading</a> &nbsp;·&nbsp;
+  <a href="docs/self-hosting.md">Tự host</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
+  <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white">
-  <img alt="Android ARM64" src="https://img.shields.io/badge/Android-ARM64-3DDC84?style=flat-square&logo=android&logoColor=white">
-  <img alt="WebAssembly" src="https://img.shields.io/badge/Web-WebAssembly-654FF0?style=flat-square&logo=webassembly&logoColor=white">
-  <img alt="Rust 1.100+" src="https://img.shields.io/badge/Rust-1.100%2B-DEA584?style=flat-square&logo=rust&logoColor=black">
-  <img alt="UI: Makepad" src="https://img.shields.io/badge/UI-Makepad-0EA5E9?style=flat-square">
-  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-2563EB?style=flat-square"></a>
-  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Phiên bản mới nhất" src="https://img.shields.io/github/v/release/MinzNhat/ZoneTrading?label=Release&color=10B981&style=flat-square"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases/latest"><img alt="Phiên bản mới nhất" src="https://img.shields.io/github/v/release/MinzNhat/ZoneTrading?label=release&color=10B981&style=flat-square"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/releases"><img alt="Lượt tải" src="https://img.shields.io/github/downloads/MinzNhat/ZoneTrading/total?style=flat-square&color=0EA5E9"></a>
+  <a href="https://github.com/MinzNhat/ZoneTrading/stargazers"><img alt="Star" src="https://img.shields.io/github/stars/MinzNhat/ZoneTrading?style=flat-square&color=F59E0B"></a>
+  <a href="LICENSE"><img alt="Giấy phép AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2563EB?style=flat-square"></a>
+  <img alt="Windows | Android | Web" src="https://img.shields.io/badge/Windows%20%7C%20Android%20%7C%20Web-lightgrey?style=flat-square">
+  <img alt="Viết bằng Rust và Makepad" src="https://img.shields.io/badge/Rust%20%2B%20Makepad-DEA584?style=flat-square&logo=rust&logoColor=black">
 </p>
 
 <p align="center">
-  <img src="docs/images/landing-vi.webp" alt="ZoneTrading: chart miễn phí trên Windows, Android và web" width="100%">
+  <img src="docs/images/zoni-multi-agent.webp" alt="Workspace đa chart XAUUSD với phân tích Zoni vẽ trên chart" width="100%">
 </p>
 
----
+## Vì sao chọn ZoneTrading
 
-> **ZoneTrading** - toàn bộ hệ sinh thái ZoneTrading đều được build trực tiếp từ repo này:
-> ứng dụng chart, trình quản lý Admin, máy chủ tự host và MT5 Connector. Tải bộ cài Windows tại
-> [Releases](https://github.com/MinzNhat/ZoneTrading/releases/latest) hoặc tự build theo hướng
-> dẫn bên dưới.
+- **Order flow miễn phí.** Footprint (bid x ask, delta, POC, imbalance), heatmap thanh khoản kiểu
+  Bookmap và volume bubble, từ độ sâu MT5 thật hoặc sổ lệnh Binance.
+- **Giao dịch trên MT5 của bạn.** Một connector nhỏ nối MT5 trên máy bạn, để chart, điện thoại hay
+  trình duyệt đặt và quản lý lệnh trên tài khoản đó. Thông tin đăng nhập MT5 không rời máy bạn.
+- **Pine Script chạy ngay trên máy bạn.** Engine tự viết cho Pine v4 đến v6: plot, bảng, hình vẽ và
+  strategy. Không gửi code đi đâu cả.
+- **Zoni, AI tự thao tác trên app.** Nhờ dựng workspace, đổi khung hay phân tích: con trỏ riêng của
+  Zoni tự mở menu và vẽ bằng công cụ thật. Dùng API key của bạn hoặc bất kỳ MCP client nào. Zoni không
+  bao giờ đặt lệnh.
+- **Của bạn, bạn tự chạy.** AGPL-3.0, không khoá tính năng trả phí. Tự host cho mình và vài người
+  bạn, hoặc dùng thử bản demo chung trên trình duyệt.
+
+| | ZoneTrading | Nền tảng chart trả phí thông thường |
+|---|---|---|
+| Giá | Miễn phí, mã nguồn mở (AGPL-3.0) | Gói tháng; order flow ở gói cao |
+| Footprint và heatmap thanh khoản | Có sẵn | Gói cao hoặc tiện ích mua thêm |
+| Giao dịch MetaTrader 5 trên chart | Có sẵn, qua máy của bạn | Thường không có |
+| Pine Script | Chạy trên máy bạn (v4 đến v6) | Chạy trên máy chủ của hãng |
+| AI thao tác app (MCP) | Có sẵn, dùng key của bạn | Không có |
+| Dữ liệu của bạn | Trên máy chủ của bạn | Trên cloud của hãng |
+
+ZoneTrading là dự án độc lập, không liên kết với TradingView hay MetaQuotes.
 
 ## Tính năng
 
@@ -174,6 +193,16 @@ công khai. Xem [docs/self-hosting.md](docs/self-hosting.md).
 - **Báo lỗi và đề xuất tính năng**: [GitHub Issues](https://github.com/MinzNhat/ZoneTrading/issues)
 - **Lỗi bảo mật**: báo riêng, xem [SECURITY.md](SECURITY.md)
 - **Dùng thử**: [zonetrading.zone-trading.workers.dev](https://zonetrading.zone-trading.workers.dev)
+
+## Lịch sử star
+
+<a href="https://www.star-history.com/#MinzNhat/ZoneTrading&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date" />
+    <img alt="Biểu đồ lịch sử star" src="https://api.star-history.com/svg?repos=MinzNhat/ZoneTrading&type=Date" />
+  </picture>
+</a>
 
 ## Giấy phép
 
