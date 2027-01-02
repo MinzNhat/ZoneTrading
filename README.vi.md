@@ -92,23 +92,23 @@ Trên Windows, bạn chỉ cần 3 bước:
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/smc.webp" alt="Smart money study with order blocks, fair value gaps, BOS and CHoCH"><br><sub>Cấu trúc thị trường, order block và FVG, viết bằng Pine</sub></td>
+    <td width="50%"><img src="docs/images/heatmap.webp" alt="Heatmap thanh khoản lệnh chờ phía sau nến BTCUSDT"><br><sub>Heatmap thanh khoản, sổ lệnh trực tiếp cạnh trục giá (ảnh dùng dữ liệu mẫu)</sub></td>
     <td width="50%"><img src="docs/images/footprint.webp" alt="Footprint chart with bid and ask volume per price"><br><sub>Footprint từ độ sâu thị trường MT5 thật</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/images/smc.webp" alt="Smart money study with order blocks, fair value gaps, BOS and CHoCH"><br><sub>Cấu trúc thị trường, order block và FVG, viết bằng Pine</sub></td>
     <td><img src="docs/images/pine.webp" alt="Pine editor with code folding and a compiled script"><br><sub>Trình soạn Pine: gập code, định dạng, tài liệu song ngữ</sub></td>
-    <td><img src="docs/images/replay.webp" alt="Replay across three charts of the same symbol"><br><sub>Replay trên nhiều chart cùng lúc</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/images/replay.webp" alt="Replay across three charts of the same symbol"><br><sub>Replay trên nhiều chart cùng lúc</sub></td>
     <td><img src="docs/images/search.webp" alt="Symbol search with sources and market tags"><br><sub>Tìm mã (Ctrl K) trên mọi nguồn</sub></td>
-    <td><img src="docs/images/settings.webp" alt="Cài đặt chart dialog"><br><sub>Cài đặt chart</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/market-map-treemap.webp" alt="Bản đồ thị trường Crypto Futures dạng Treemap"><br><sub>Bản đồ thị trường: Treemap Crypto, Chứng khoán Mỹ &amp; VN</sub></td>
     <td><img src="docs/images/market-map-voronoi.webp" alt="Bản đồ thị trường Chứng khoán Mỹ dạng Voronoi"><br><sub>Bản đồ thị trường dạng Voronoi trực quan</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/news-terminal.webp" alt="Trang tin tức đa thị trường và Lịch kinh tế"><br><sub>Trang tin tức đa thị trường &amp; Lịch kinh tế</sub></td>
+    <td><img src="docs/images/news-terminal.webp" alt="Trang tin tức dạng báo cùng Lịch kinh tế"><br><sub>Trang tin tức dạng báo &amp; Lịch kinh tế</sub></td>
     <td><img src="docs/images/zoni-multi-agent.webp" alt="Đa khung XAUUSD với trợ lý Zoni vẽ phân tích"><br><sub>Đa chart cùng trợ lý Zoni AI vẽ phân tích</sub></td>
   </tr>
 </table>
@@ -120,15 +120,16 @@ chạy lại bằng `cargo run --release -p zt-studies --example bench_suite`):
 
 | Hạng mục | Kết quả đo thực tế |
 |---|---|
-| Kiểm thử tự động (Rust + Python Core &amp; Connector, gồm chaos test MT5 &amp; Pine golden tests) | 806 tests pass |
+| Kiểm thử tự động (Rust + Python Core &amp; Connector, gồm chaos test MT5 &amp; Pine golden tests) | 865 tests pass |
 | Vẽ chart 30,000 nến (Windows GPU) | 16.7 ms/frame (60 fps), ~0.25 ms draw |
-| Đa chart Pine MTF nặng (1 / 4 / 8 / 16 chart x 4,000 nến) | 31.1 / 120.0 / 271.7 / 611.6 ms lần đầu (2.2 / 8.3 / 16.5 / 30.7 ms mỗi tick) |
-| 20 chỉ báo native chạy đồng thời (4,000 nến, 35 plots) | 1.39 ms |
-| Pine MTF nặng (20,000 nến, worker thread nền) | 154.15 ms lần đầu / 9.10 ms mỗi tick live |
-| Footprint (50,000 dòng) + Heatmap (600 depth diffs) | 0.86 ms (FP) / 16.52 ms (HM) |
-| Replay tốc độ cao (500 bước @ 2,000 nến) &amp; WS backfill 300 nến | 0.026 ms/nến (38,241 nến/s) / 0.352 ms ghép nến |
-| Chạy liên tục 3s Pine + Heatmap (RAM RSS) | 4,201 chu kỳ (1,400/s) - RSS 12.4 lên 18.0 MB |
-| Gói WebAssembly &amp; CI đa nền tảng | 22.21 MB raw + workflow smoke test Windows / Web Chromium / Android |
+| Đa chart Pine MTF nặng (1 / 4 / 8 / 16 chart x 4,000 nến) | 30.6 / 121.8 / 306.6 / 489.5 ms lần đầu (2.3 / 8.2 / 16.0 / 30.4 ms mỗi tick) |
+| 20 chỉ báo native chạy đồng thời (4,000 nến, 35 plots) | 1.48 ms |
+| Pine MTF nặng (20,000 nến, worker thread nền) | 150.49 ms lần đầu / 9.43 ms mỗi tick live |
+| Footprint (50,000 dòng) + Heatmap (600 depth diffs) | 0.86 ms (FP) / 16.01 ms (HM) |
+| Replay tốc độ cao (500 bước @ 2,000 nến) | 0.023 ms/nến (43,436 nến/s) |
+| Giá bid/ask watchlist, các dòng Binance đang thấy (đẩy qua một socket) | có giá sau ~2 giây (trước ~6 giây) |
+| Lệnh tới terminal MT5 khi đang đọc giá | được gửi đầu hàng đợi (trước phải chờ tới 8 lần đọc / 250 ms) |
+| Gói WebAssembly &amp; CI đa nền tảng | 22.54 MB raw + workflow smoke test Windows / Web Chromium / Android |
 
 Tài liệu kỹ thuật &amp; kiểm chứng:
 [An toàn khớp lệnh MT5](docs/execution-safety.md) ·
