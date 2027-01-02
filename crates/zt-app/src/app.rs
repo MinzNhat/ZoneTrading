@@ -774,6 +774,18 @@ impl AppMain for App {
                 self.refresh_connections(cx);
             }
         }
+        // The list scrolled: the rows now on screen get their prices at once, not whenever
+        // something else happens to refresh the panel (pushed prices may be quiet).
+        if self.panels.trade_open && !matches!(event, Event::Draw(_)) {
+            let rows = self
+                .ui
+                .trade_ticket(cx, ids!(trade_ticket))
+                .visible_side_rows(cx);
+            if rows != self.desk.watch_rows {
+                self.desk.watch_rows = rows;
+                self.refresh_trading(cx);
+            }
+        }
         if self.connections.handle_event(cx, event, bearer.clone()) {
             self.refresh_connections(cx);
         }

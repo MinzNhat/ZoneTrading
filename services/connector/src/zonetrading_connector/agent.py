@@ -43,6 +43,11 @@ PUSH_SECONDS = 1.0
 PART_BYTES = 64 * 1024
 PART_MARK = b"\x01"
 ALIVE_SECONDS = 20.0
+# Prices of a list's rows (not a chart's) are pushed only this often: each push costs a
+# shared host's quota.
+SLOW_SECONDS = 5.0
+# Symbols an app may have watched at once.
+MOST_WATCHED = 32
 Report = Callable[[str, dict[str, Any] | None], None]
 
 
@@ -164,7 +169,7 @@ class Agent:
         self._tick_slots = asyncio.Semaphore(TICK_READS_AT_ONCE)
         self._push_slots = asyncio.Semaphore(PUSHES_AT_ONCE)
         self._failures = 0
-        self._watch: dict[str, Any] = {"ticks": [], "state": False}
+        self._watch: dict[str, Any] = {"ticks": [], "slow": [], "state": False}
         self._pushing: asyncio.Task[None] | None = None
         # The host takes large answers in parts; orders and prices go ahead of them.
         self._parts_ok = False
@@ -274,16 +279,20 @@ class Agent:
 
         try:
             watch = json.loads(text)["watch"]
-            ticks = [str(one) for one in watch.get("ticks") or []][:32]
+            ticks = [str(one) for one in watch.get("ticks") or []][:MOST_WATCHED]
+            slow = [str(one) for one in watch.get("slow") or []]
+            slow = [one for one in slow if one not in ticks]
+            slow = slow[: MOST_WATCHED - len(ticks)]
             state = watch.get("state") is True
             self._parts_ok = watch.get("parts") is True
         except (ValueError, KeyError, TypeError, AttributeError):
             return
-        self._watch = {
-            "ticks": [one for one in ticks if rules.allowed("GET", f"market/tick/{one}")],
-            "state": state,
-        }
-        if not self._watch["ticks"] and not state:
+
+        def allowed(names: list[str]) -> list[str]:
+            return [one for one in names if rules.allowed("GET", f"market/tick/{one}")]
+
+        self._watch = {"ticks": allowed(ticks), "slow": allowed(slow), "state": state}
+        if not self._watch["ticks"] and not self._watch["slow"] and not state:
             self._stop_pushing()
         elif self._pushing is None or self._pushing.done():
             self._pushing = asyncio.create_task(self._push(socket))
@@ -296,10 +305,15 @@ class Agent:
     async def _push(self, socket: Any) -> None:
         sent: dict[str, bytes] = {}
         quiet = 0.0
+        slow_in = 0.0
         try:
             while True:
                 spoke = False
                 wanted = [("tick", one) for one in self._watch["ticks"]]
+                slow_in -= PUSH_SECONDS
+                if slow_in <= 0.0:
+                    slow_in = SLOW_SECONDS
+                    wanted.extend(("tick", one) for one in self._watch["slow"])
                 if self._watch["state"]:
                     wanted.append(("state", ""))
                 for kind, symbol in wanted:

@@ -198,6 +198,13 @@ pub struct ZtMenu {
     /// Scroll position when a finger went down, and whether it became a drag.
     #[rust]
     drag: Option<(f64, bool)>,
+    /// The finger's last height and when it was there, and its speed (points a second,
+    /// smoothed), for the glide after a flick.
+    #[rust]
+    pace: (f64, f64, f64),
+    /// The list still gliding after a flick: its speed, the last step, the frame it waits on.
+    #[rust]
+    glide: Option<(f64, f64, NextFrame)>,
     /// Takes the keyboard once it is on screen.
     #[rust]
     focus_next: bool,
@@ -555,6 +562,17 @@ impl ZtMenu {
             let height = self.height_of(entry);
             let at = moved(rect(0.0, top, area.size.x, height));
             top += height + self.row_gap;
+            // Only what shows is drawn: a long list (the indicators, the drawing tools) drew
+            // every row on each frame it scrolled, most of them clipped away.
+            let shown = at.pos.y + at.size.y >= area.pos.y && at.pos.y <= area.pos.y + area.size.y;
+            if !shown {
+                index += match entry {
+                    MenuEntry::Row(_) => 1,
+                    MenuEntry::Grid(items) => items.len(),
+                    MenuEntry::Heading(_) | MenuEntry::Separator => 0,
+                };
+                continue;
+            }
             match entry {
                 MenuEntry::Heading(text) => {
                     let ink = (self.size - 1.0, Weight::Medium, look.muted);
@@ -585,6 +603,19 @@ impl ZtMenu {
 
 impl Widget for ZtMenu {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope<'_, '_>) {
+        if let Some((speed, last, next)) = self.glide {
+            if next.is_event(event).is_some() {
+                // As the symbol and news lists glide: the speed fades out in about a second.
+                let now = Cx::time_now();
+                let dt = (now - last).clamp(0.0, 0.05);
+                let before = self.scroll;
+                self.scroll_to(cx, before + speed * dt);
+                let speed = speed * (-dt * 3.5).exp();
+                let stuck = (self.scroll - before).abs() < 1e-6 && dt > 0.0;
+                self.glide =
+                    (speed.abs() >= 20.0 && !stuck).then(|| (speed, now, cx.new_next_frame()));
+            }
+        }
         match event.hits(cx, self.draw_area.area()) {
             Hit::FingerHoverIn(hover) | Hit::FingerHoverOver(hover) => {
                 let pointed = self.item_at(cx, hover.abs);
@@ -602,6 +633,8 @@ impl Widget for ZtMenu {
                 self.redraw(cx);
             }
             Hit::FingerDown(press) if press.is_primary_hit() => {
+                self.glide = None;
+                self.pace = (press.abs.y, press.time, 0.0);
                 self.drag = Some((self.scroll, false));
                 self.pointed = self.item_at(cx, press.abs);
                 cx.set_key_focus(self.draw_area.area());
@@ -615,10 +648,24 @@ impl Widget for ZtMenu {
                         self.pointed = None;
                         self.scroll_to(cx, start + moved);
                     }
+                    // By when each move was made: a browser hands several to one frame.
+                    let (last_y, last_at, speed) = self.pace;
+                    let dt = press.time - last_at;
+                    if dt > 1e-3 {
+                        let step = (last_y - press.abs.y) / dt;
+                        self.pace = (press.abs.y, press.time, speed * 0.6 + step * 0.4);
+                    }
                 }
             }
             Hit::FingerUp(press) => {
                 let dragged = self.drag.take().is_none_or(|(_, dragged)| dragged);
+                // A flick keeps the list going, slowing down; a drag that stopped does not.
+                let (_, last_at, speed) = self.pace;
+                let still = press.time - last_at > 0.08;
+                if dragged && press.device.is_touch() && !still && speed.abs() > 120.0 {
+                    self.glide = Some((speed, Cx::time_now(), cx.new_next_frame()));
+                }
+                self.pace = (0.0, 0.0, 0.0);
                 let start = self.item_at(cx, press.abs_start);
                 if !press.device.has_hovers() {
                     self.pointed = None;
@@ -640,7 +687,10 @@ impl Widget for ZtMenu {
                     }
                 }
             }
-            Hit::FingerScroll(wheel) => self.scroll_to(cx, self.scroll + wheel.scroll.y),
+            Hit::FingerScroll(wheel) => {
+                self.glide = None;
+                self.scroll_to(cx, self.scroll + wheel.scroll.y);
+            }
             Hit::KeyDown(key) => match key.key_code {
                 KeyCode::ArrowDown => self.step(cx, 1),
                 KeyCode::ArrowUp => self.step(cx, -1),
@@ -788,6 +838,7 @@ impl ZtMenuRef {
     pub fn focus(&self, cx: &mut Cx) {
         if let Some(mut menu) = self.borrow_mut() {
             menu.scroll = 0.0;
+            menu.glide = None;
             menu.pointed = None;
             menu.focus_next = true;
             menu.redraw(cx);

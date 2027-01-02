@@ -73,6 +73,15 @@ impl LotBook {
     }
 }
 
+/// What the watchlist is worked out from.
+#[derive(Clone, PartialEq)]
+pub(in crate::app) struct WatchKey {
+    pub(in crate::app) symbols: u64,
+    pub(in crate::app) first: Vec<String>,
+    pub(in crate::app) market: usize,
+    pub(in crate::app) search: String,
+}
+
 pub(in crate::app) struct TradeDesk {
     /// What the form dialog is open for.
     pub(in crate::app) editing: Option<Editing>,
@@ -84,6 +93,11 @@ pub(in crate::app) struct TradeDesk {
     pub(in crate::app) watch_search: String,
     /// The market the watchlist shows; 0 is all.
     pub(in crate::app) watch_market: usize,
+    /// The watchlist last worked out, with what it came from: every price tick asks for it,
+    /// and working it out walks every symbol.
+    pub(in crate::app) watch_cache: Option<(WatchKey, Vec<String>)>,
+    /// The watchlist rows on screen when the panel was last refreshed.
+    pub(in crate::app) watch_rows: (usize, usize),
     /// Connector ID currently open in the 2-column Symbol Matching view inside Accounts & MT5.
     pub(in crate::app) mapping_connector: Option<String>,
     /// A kind of positions or orders picked to close together, waiting for its confirmation.
@@ -143,6 +157,8 @@ impl Default for TradeDesk {
             ending: Default::default(),
             watch_search: Default::default(),
             watch_market: Default::default(),
+            watch_cache: None,
+            watch_rows: (0, 0),
             mapping_connector: Default::default(),
             sweeping: Default::default(),
             fast_asking: Default::default(),

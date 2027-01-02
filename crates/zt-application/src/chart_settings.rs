@@ -931,6 +931,14 @@ impl ToolbarLook {
 }
 
 impl Look {
+    /// Whether a chart of this symbol at this timeframe shows the news, as `new(..).news.show`
+    /// says, without working out the rest of the look: asked on every price tick.
+    pub fn news_shown(settings: &ChartSettings, symbol: &str, timeframe: Timeframe) -> bool {
+        let chain = Scope::chain_for(symbol, timeframe);
+        let value = settings.resolve(&chain, Key::ShowNews).0;
+        value.as_bool().unwrap_or(true)
+    }
+
     /// The look of a chart of this symbol at this timeframe.
     pub fn new(settings: &ChartSettings, symbol: &str, timeframe: Timeframe) -> Self {
         let chain = Scope::chain_for(symbol, timeframe);
@@ -1257,6 +1265,25 @@ mod tests {
             json!({"changes": [{"scope": "symbol", "symbol": GOLD,
                 "key": "symbol.priceOffset", "value": 2.5}]})
         );
+    }
+
+    #[test]
+    fn news_shown_reads_as_the_whole_look_does() {
+        let mut settings = ChartSettings::default();
+        let m5 = Timeframe::parse("5m").unwrap();
+        let same = |settings: &ChartSettings, symbol: &str| {
+            let whole = Look::new(settings, symbol, m5).news.show;
+            assert_eq!(Look::news_shown(settings, symbol, m5), whole);
+            whole
+        };
+        let default = same(&settings, "XAUUSD");
+        settings.set(
+            &Scope::symbol("XAUUSD"),
+            Key::ShowNews,
+            Some(json!(!default)),
+        );
+        assert_eq!(same(&settings, "XAUUSD"), !default);
+        assert_eq!(same(&settings, "EURUSD"), default);
     }
 
     #[test]

@@ -10,3 +10,4 @@ pub mod platform;
 pub mod random;
 pub mod signed;
 pub mod transport;
+pub mod watch_stream;

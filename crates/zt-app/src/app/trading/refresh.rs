@@ -41,10 +41,12 @@ impl App {
                 let (start, end) = ticket.visible_side_rows(cx);
                 let len = watched.len();
                 let from = start.min(len);
+                // No rows on screen yet: the first ones from where the list is. Counting from
+                // the top could end before `from` once it is scrolled, and the slice panic.
                 let to = if end > from {
                     end.min(len)
                 } else {
-                    QUOTED.min(len)
+                    (from + QUOTED).min(len)
                 };
                 watched[from..to].iter().take(QUOTED).cloned().collect()
             } else {
@@ -54,9 +56,11 @@ impl App {
                 || (0..self.charts(cx).len()).any(|p| {
                     let sym = self.market.symbol(p);
                     let tf = zt_core::market::Timeframe::parse("5m").unwrap();
-                    zt_application::chart_settings::Look::new(self.settings.settings(), sym, tf)
-                        .news
-                        .show
+                    zt_application::chart_settings::Look::news_shown(
+                        self.settings.settings(),
+                        sym,
+                        tf,
+                    )
                 }),
             journal: lists && self.panels.bottom_tab == BottomTab::Journal,
             active_symbol: symbol.clone(),

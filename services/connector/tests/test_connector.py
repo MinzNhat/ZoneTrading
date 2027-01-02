@@ -116,6 +116,36 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         release.set()
         await asyncio.gather(*stuck)
 
+    async def test_a_lists_prices_are_pushed_more_slowly_than_a_charts(self) -> None:
+        import asyncio
+
+        from zonetrading_connector import agent as agent_module
+
+        class _Moving:
+            def __init__(self) -> None:
+                self.seen = 0
+
+            async def ask(self, _method: str, path: str, *_rest: Any) -> tuple[int, bytes]:
+                self.seen += 1
+                return 200, json.dumps({"path": path, "n": self.seen}).encode()
+
+        agent = Agent("https://chart.example.com", "tok", _Moving(), lambda *_: None)
+        sock = _FakeSocket()
+        watch = {"watch": {"ticks": ["XAUUSD"], "slow": ["XAUUSD", "EURUSD"], "state": False}}
+        with (
+            patch.object(agent_module, "PUSH_SECONDS", 0.01),
+            patch.object(agent_module, "SLOW_SECONDS", 0.1),
+        ):
+            agent._watched(sock, json.dumps(watch))
+            # A symbol a chart follows is not also a slow one.
+            self.assertEqual(agent._watch["slow"], ["EURUSD"])
+            await asyncio.sleep(0.5)
+            agent._stop_pushing()
+        pushed = [json.loads(one)["symbol"] for one in sock.sent if '"tick"' in one]
+        fast, slow = pushed.count("XAUUSD"), pushed.count("EURUSD")
+        self.assertGreaterEqual(slow, 1)
+        self.assertGreater(fast, slow * 3)
+
     async def test_oversized_answer_returns_413(self) -> None:
         class _HugeCore:
             async def ask(self, *_args: Any) -> tuple[int, bytes]:

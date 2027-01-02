@@ -1,4 +1,5 @@
 //! Watchlist symbol selection, quotes, and favourites.
+use crate::app::trading::desk::WatchKey;
 use crate::app::App;
 use zt_core::market::symbols::search;
 use zt_core::market::symbols::Symbol;
@@ -39,26 +40,39 @@ impl App {
                 first.push(symbol.clone());
             }
         }
-        let Some(symbols) = self.market.symbols() else {
-            return first;
+        let key = WatchKey {
+            symbols: self.market.symbols_revision(),
+            first,
+            market: self.desk.watch_market,
+            search: self.desk.watch_search.clone(),
         };
+        if let Some((kept, list)) = &self.desk.watch_cache {
+            if *kept == key {
+                return list.clone();
+            }
+        }
+        let Some(symbols) = self.market.symbols() else {
+            return key.first;
+        };
+        let first = &key.first;
         let markets = watch_markets(symbols);
         let (source, tag) = match markets.get(self.desk.watch_market) {
             Some(Market::Source(key)) => (key.as_str(), None),
             Some(Market::Tag(tag)) => ("", Some(tag)),
             _ => ("", None),
         };
-        let found = search(symbols, &self.desk.watch_search, source, tag, &first);
+        let found = search(symbols, &self.desk.watch_search, source, tag, first);
         let list: Vec<String> = found
             .into_iter()
             .take(MOST_WATCHED)
             .map(|at| symbols[at].id.clone())
             .collect();
+        self.desk.watch_cache = Some((key, list.clone()));
         list
     }
 
     pub(in crate::app) fn instrument(&self, id: &str) -> Option<&Symbol> {
-        self.market.symbols()?.iter().find(|one| one.id == id)
+        self.market.find(id)
     }
 
     pub(super) fn toggle_favourite(&mut self, cx: &mut Cx, symbol: &str) {

@@ -189,6 +189,10 @@ pub struct MarketController {
     feeds: [Feed; MOST_CHARTS],
     cache: Vec<(Key, Vec<Candle>)>,
     symbols: Option<Vec<Symbol>>,
+    /// Where each symbol of `symbols` is, by id: lists look a symbol up on every price tick.
+    symbol_index: std::collections::HashMap<String, usize>,
+    /// Counts the changes of `symbols`, so what is worked out from them can be kept.
+    symbols_revision: u64,
     symbols_failed: bool,
     /// Whether the MT5 of this host is there, once known.
     mt5: Option<bool>,
@@ -272,6 +276,8 @@ impl Default for MarketController {
             feeds: Default::default(),
             cache: Vec::new(),
             symbols: None,
+            symbol_index: std::collections::HashMap::new(),
+            symbols_revision: 0,
             symbols_failed: false,
             mt5: None,
             no_source: false,
@@ -335,12 +341,42 @@ impl MarketController {
     }
 
     pub fn details(&self, place: usize) -> Option<&Symbol> {
-        let open = self.symbol(place);
-        self.symbols.as_ref()?.iter().find(|one| one.id == open)
+        self.find(self.symbol(place))
     }
 
     pub fn symbols(&self) -> Option<&[Symbol]> {
         self.symbols.as_deref()
+    }
+
+    /// The symbol with this id, by the index rather than a walk through every one.
+    pub fn find(&self, id: &str) -> Option<&Symbol> {
+        let at = *self.symbol_index.get(id)?;
+        self.symbols.as_ref()?.get(at)
+    }
+
+    /// Changes each time the list of symbols does.
+    pub fn symbols_revision(&self) -> u64 {
+        self.symbols_revision
+    }
+
+    fn set_symbols(&mut self, symbols: Option<Vec<Symbol>>) {
+        self.symbol_index.clear();
+        if let Some(all) = &symbols {
+            for (at, one) in all.iter().enumerate() {
+                // The first of two with one id wins, as the walk through them found.
+                self.symbol_index.entry(one.id.clone()).or_insert(at);
+            }
+        }
+        self.symbols = symbols;
+        self.symbols_revision += 1;
+    }
+
+    /// Changes the list of symbols, when there is one, keeping the index right.
+    fn change_symbols(&mut self, change: impl FnOnce(&mut Vec<Symbol>)) {
+        if let Some(mut all) = self.symbols.take() {
+            change(&mut all);
+            self.set_symbols(Some(all));
+        }
     }
 
     pub fn symbols_failed(&self) -> bool {
@@ -432,9 +468,7 @@ impl MarketController {
         };
         let keep = |symbol: &Symbol| owner(symbol).is_none_or(|id| !gone(&id));
         self.own_symbols.retain(keep);
-        if let Some(all) = &mut self.symbols {
-            all.retain(keep);
-        }
+        self.change_symbols(|all| all.retain(keep));
         let new: Vec<_> = connectors
             .iter()
             .filter(|one| !self.connectors.contains(one))
@@ -502,7 +536,7 @@ impl MarketController {
         self.own_symbols.clear();
         self.asking_own.clear();
         self.bearer = bearer;
-        self.symbols = None;
+        self.set_symbols(None);
         self.no_source = false;
         self.renewing = false;
         self.renewed = false;
@@ -725,7 +759,7 @@ impl MarketController {
     }
 
     pub fn details_of(&self, id: &str) -> Option<&Symbol> {
-        self.symbols.as_deref()?.iter().find(|one| one.id == id)
+        self.find(id)
     }
 
     /// What is under way or waiting for it.
@@ -1028,7 +1062,7 @@ impl MarketController {
             Ask::Symbols if !self.binance_symbols.is_empty() => {
                 let mut all = self.binance_symbols.clone();
                 all.extend(self.own_symbols.iter().cloned());
-                self.symbols = Some(all);
+                self.set_symbols(Some(all));
                 for place in 0..MOST_CHARTS {
                     self.tell(place, MarketEvent::Changed);
                 }
@@ -1118,7 +1152,7 @@ impl MarketController {
                 all.retain(|one| !one.id.starts_with("binance"));
                 all.extend(self.binance_symbols.iter().cloned());
                 all.extend(self.own_symbols.iter().cloned());
-                self.symbols = Some(all);
+                self.set_symbols(Some(all));
                 for place in 0..MOST_CHARTS {
                     self.tell(place, MarketEvent::Changed);
                 }
@@ -1517,17 +1551,17 @@ impl MarketController {
                     let same = |one: &Symbol| Some(&one.source) == source.as_ref();
                     self.binance_symbols.retain(|one| !same(one));
                     self.binance_symbols.extend(found.iter().cloned());
-                    match &mut self.symbols {
-                        Some(all) => {
+                    match self.symbols {
+                        Some(_) => self.change_symbols(|all| {
                             all.retain(|one| !same(one));
                             all.extend(found);
-                        }
+                        }),
                         // The host has none to give: Binance alone still fills the list.
                         None if self.symbols_failed => {
                             self.symbols_failed = false;
                             let mut all = found;
                             all.extend(self.own_symbols.iter().cloned());
-                            self.symbols = Some(all);
+                            self.set_symbols(Some(all));
                         }
                         None => {}
                     }
@@ -1559,10 +1593,10 @@ impl MarketController {
                     let prefix = format!("{}{id}:", direct_feed::CONNECTOR_PREFIX);
                     self.own_symbols.retain(|one| !one.id.starts_with(&prefix));
                     self.own_symbols.extend(found.iter().cloned());
-                    if let Some(all) = &mut self.symbols {
+                    self.change_symbols(|all| {
                         all.retain(|one| !one.id.starts_with(&prefix));
                         all.extend(found);
-                    }
+                    });
                     for place in 0..MOST_CHARTS {
                         self.tell(place, MarketEvent::Changed);
                     }
