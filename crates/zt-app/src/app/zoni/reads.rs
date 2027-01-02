@@ -968,6 +968,9 @@ impl App {
             "layout": open.preset.map_or("drawn", |one| one.as_str()),
             "charts": charts,
             "active_chart": open.place + 1,
+            "zoomed_chart": self.with_grid(cx, |_, grid| grid.solo()).flatten().map(|one| one + 1),
+            // Set by the person in the MCP tab; no tool changes it.
+            "animations": if self.prefs.zoni_quick { "skipped by the person (read-only)" } else { "shown (read-only)" },
             "quick_trade_bar": quick,
             "time_zone": self.prefs.zone,
             "favourite_timeframes": favourites,

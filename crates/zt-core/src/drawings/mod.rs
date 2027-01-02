@@ -23,6 +23,7 @@ mod ranges;
 pub mod settings;
 mod shape;
 mod shapes;
+mod stickers;
 mod sync;
 pub mod templates;
 mod tools;
@@ -32,6 +33,7 @@ pub use board::{Board, Cursor, Magnet, Pointer};
 pub use geometry::{Pt, Zone};
 pub use plane::Plane;
 pub use shape::{Looks, Mark, Measure, Shape, Tag};
+pub use stickers::{StickerSet, FIRST_STICKER, STICKER_SETS};
 pub use sync::{add, rebase, Mutation, Rebased};
 pub use tools::{Group, Points, Tool, GROUPS, MEASURE};
 
@@ -98,6 +100,8 @@ pub enum Kind {
     PriceLabel,
     Signpost,
     Flag,
+    /// A picture: a rocket, a star, a flame.
+    Sticker,
     BarsPattern,
     AnchoredVwap,
     FixedProfile,
@@ -164,6 +168,7 @@ impl Kind {
             "price-label" => Self::PriceLabel,
             "signpost" => Self::Signpost,
             "flag-mark" => Self::Flag,
+            "sticker" => Self::Sticker,
             "bars-pattern" => Self::BarsPattern,
             "anchored-vwap" => Self::AnchoredVwap,
             "fixed-range-volume-profile" => Self::FixedProfile,

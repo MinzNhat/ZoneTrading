@@ -283,6 +283,7 @@ pub fn actions() -> Vec<Action> {
             G::Chart,
             vec![Chord::key("KeyF")],
         ),
+        action("chart.expand", S::Chart, G::Chart, vec![Chord::key("KeyZ")]),
         fixed("chart.intervalPrompt", S::Chart, G::Chart, "0–9"),
         fixed("chart.symbolPrompt", S::Chart, G::Chart, "A–Z"),
         action(

@@ -12,7 +12,9 @@ const TEMPLATES: &str = "drawingTemplates";
 pub const LONGEST_NAME: usize = 80;
 
 /// What belongs to the look of a drawing; its points, words and intervals do not.
-const LOOK: [&str; 37] = [
+const LOOK: [&str; 38] = [
+    // The picture of a sticker: the next one is the last chosen.
+    "sticker",
     "color",
     "width",
     "lineStyle",

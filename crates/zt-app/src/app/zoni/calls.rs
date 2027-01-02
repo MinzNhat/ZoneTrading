@@ -162,6 +162,8 @@ impl App {
         }
         if self.zoni.assistant.allow_session {
             self.start_ai_run(cx, changes);
+            // At once, without the pointer, when the person skips Zoni's animation.
+            self.run_ai_hidden(cx);
         } else {
             self.zoni.assistant.waiting = changes;
         }
@@ -191,6 +193,7 @@ impl App {
                 AssistantAction::Run => {
                     let changes = std::mem::take(&mut self.zoni.assistant.waiting);
                     self.start_ai_run(cx, changes);
+                    self.run_ai_hidden(cx);
                 }
                 AssistantAction::Skip => {
                     self.zoni.assistant.decline(cx, vietnamese);
@@ -240,6 +243,10 @@ impl App {
                         self.zoni.assistant.mcp.prompt_copied = true;
                         self.zoni.assistant.mcp.copied = false;
                     }
+                }
+                AssistantAction::McpQuick(on) => {
+                    self.prefs.zoni_quick = on;
+                    self.save_device(cx);
                 }
                 AssistantAction::McpOff => {
                     self.zoni.assistant.mcp.copied = false;

@@ -167,6 +167,30 @@ fn turned(drawing: &Drawing, plane: &Plane<'_>, key: TimeKey, to: Pt) -> Option<
     y.is_finite().then(|| plane.price_at(y))
 }
 
+/// A corner of a sticker sets its size, the knob above it its angle, both around its centre.
+fn sticker_drag(drawing: &Drawing, plane: &Plane<'_>, grip: Grip, to: Pt) -> Option<Drawing> {
+    let anchor = anchor_of(drawing, TimeKey::First)?;
+    let x = plane.place_of(&anchor, drawing.word("createdTf"))?;
+    let centre = pt(x, plane.y_of(anchor.price));
+    let (dx, dy) = (to.x - centre.x, to.y - centre.y);
+    let mut next = drawing.clone();
+    if grip == Grip::Turn {
+        // Upright when the knob is straight above the centre.
+        let angle = dx.atan2(-dy);
+        next.set_number("angle", (angle * 1_000.0).round() / 1_000.0);
+    } else {
+        // A corner lies half a diagonal from the centre.
+        let side = dx.hypot(dy) * std::f64::consts::SQRT_2;
+        let side = side.clamp(
+            super::annotations::STICKER_LEAST,
+            super::annotations::STICKER_MOST,
+        );
+        let scale = side / super::annotations::sticker_base(drawing);
+        next.set_number("stickerScale", (scale * 1_000.0).round() / 1_000.0);
+    }
+    Some(next)
+}
+
 /// Puts a knob at a place. The pointer went from one point to the other, and `at` is where it
 /// is now as an anchor, after the magnet.
 pub fn drag(
@@ -181,6 +205,7 @@ pub fn drag(
     let (time, price) = match grip {
         Grip::Body => return shift(drawing, plane, by),
         Grip::Card => return Some(offset(drawing, by)),
+        Grip::Scale | Grip::Turn => return sticker_drag(drawing, plane, grip, to),
         Grip::Path(index) => {
             let mut points = path_of(drawing);
             *points.get_mut(index)? = at.clone();

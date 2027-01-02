@@ -50,6 +50,12 @@ const WASM_PINE_BUDGET_SECS: f64 = 0.012;
 const PANE_CLOSE: f64 = 18.0;
 const PANE_CLOSE_INSET: f64 = 5.0;
 
+/// A chart narrower than this keeps its candles clear of the indicator legend.
+const STUDY_LEGEND_WIDTH: f64 = 560.0;
+/// Indicators named under the legend, at most.
+const STUDY_LEGEND_LINES: usize = 8;
+const STUDY_LEGEND_LINE: f64 = 16.0;
+
 #[derive(Clone)]
 struct Study {
     /// The id of the indicator it shows, for the × of its pane.
@@ -1179,6 +1185,85 @@ impl CandleChart {
             .collect()
     }
 
+    /// The candle the values are read at: the one under the crosshair, else the newest.
+    pub(super) fn value_index(&self) -> Option<usize> {
+        let count = self.shown().len();
+        let last = count.checked_sub(1)?;
+        let pointed = self.crosshair.and_then(|at| {
+            let x = at.x - self.plot.pos.x;
+            (0.0..=self.plot.size.x)
+                .contains(&x)
+                .then(|| self.view.index_at(x).round())
+        });
+        match pointed {
+            Some(index) if index >= 0.0 => Some((index as usize).min(last)),
+            Some(_) => None,
+            None => Some(last),
+        }
+    }
+
+    /// Each plot's value at that candle, in its own colour; a plot without one there is left out.
+    fn plot_values(&self, study: &Study, write: impl Fn(f64) -> String) -> Vec<(String, [f32; 4])> {
+        let Some(index) = self.value_index() else {
+            return Vec::new();
+        };
+        let values = study.plots.iter().filter_map(|plot| {
+            let value = plot
+                .values
+                .get(index)
+                .copied()
+                .filter(|one| one.is_finite())?;
+            Some((write(value), plot.colour))
+        });
+        values.collect()
+    }
+
+    /// Under the legend: each indicator over the candles, with its values, as on TradingView.
+    /// Only on a chart wide enough that it does not crowd the candles, as a phone's is not.
+    pub(super) fn paint_study_legend(
+        &mut self,
+        cx: &mut Cx2d,
+        look: &zt_application::chart_settings::Look,
+        top: f64,
+    ) {
+        if self.plot.size.x < STUDY_LEGEND_WIDTH {
+            return;
+        }
+        let made = std::mem::take(&mut self.studies.made);
+        let over = made
+            .iter()
+            .flatten()
+            .filter(|one| one.place == Place::Chart);
+        let over: Vec<&Study> = over.filter(|one| !one.plots.is_empty()).collect();
+        let (x0, mut y) = (self.plot.pos.x + 12.0, top);
+        let bottom = self.plot.pos.y + self.plot.size.y * 0.5;
+        let quiet = alpha(self.palette.foreground, 0.72);
+        for study in over.into_iter().take(STUDY_LEGEND_LINES) {
+            if y + STUDY_LEGEND_LINE > bottom {
+                break;
+            }
+            let values = self.plot_values(study, |value| self.price_text(look, value));
+            let wide = self
+                .paint
+                .measure(cx, &study.label, 11.0, Weight::Regular)
+                .x
+                .ceil();
+            let at = rect(x0, y, wide + 1.0, STUDY_LEGEND_LINE);
+            self.paint
+                .text(cx, &study.label, at, 0.0, (11.0, Weight::Regular, quiet));
+            let mut x = x0 + wide + 8.0;
+            for (text, ink) in values {
+                let wide = self.paint.measure(cx, &text, 11.0, Weight::Medium).x.ceil();
+                let at = rect(x, y, wide + 1.0, STUDY_LEGEND_LINE);
+                self.paint
+                    .text(cx, &text, at, 0.0, (11.0, Weight::Medium, ink));
+                x += wide + 6.0;
+            }
+            y += STUDY_LEGEND_LINE;
+        }
+        self.studies.made = made;
+    }
+
     pub(super) fn paint_panes(&mut self, cx: &mut Cx2d, style: &Style, height: f64) {
         self.studies.whole = height;
         self.studies.pane_closes.clear();
@@ -1302,6 +1387,24 @@ impl CandleChart {
             (shown - shown.round()).abs() < 1e-6
         });
         let decimals = decimals.unwrap_or(finest);
+        // Beside the name: the values at the candle under the crosshair, else the newest.
+        let mut x = name.pos.x
+            + self
+                .paint
+                .measure(cx, &study.label, 11.0, Weight::Regular)
+                .x;
+        let right = at.pos.x + at.size.x - 8.0;
+        for (text, colour) in self.plot_values(study, |value| format!("{value:.decimals$}")) {
+            x += 8.0;
+            let wide = self.paint.measure(cx, &text, 11.0, Weight::Medium).x.ceil();
+            if x + wide > right {
+                break;
+            }
+            let spot = rect(x, name.pos.y, wide + 1.0, name.size.y);
+            self.paint
+                .text(cx, &text, spot, 0.0, (11.0, Weight::Medium, colour));
+            x += wide - 2.0;
+        }
         let axis = at.pos.x + at.size.x;
         let pointed = self.crosshair.filter(|one| at.contains(*one));
         let look = &style.look;

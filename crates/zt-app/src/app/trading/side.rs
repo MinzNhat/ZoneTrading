@@ -23,11 +23,101 @@ impl App {
     pub(super) fn fill_side(&mut self, cx: &mut Cx, side: Side, symbol: &str, digits: usize) {
         let locale = self.locale;
         let ticket = self.ui.trade_ticket(cx, ids!(trade_ticket));
+        let card = (side == Side::Watch).then(|| self.symbol_card(cx, symbol, digits));
+        ticket.show_card(cx, card);
+        if side != Side::Dom {
+            ticket.centre_side(cx, None, 0.0);
+        }
         match side {
             Side::Watch => self.fill_side_watch(cx, &ticket, locale, symbol, digits),
             Side::Dom => self.fill_side_dom(cx, &ticket, locale, symbol, digits),
             Side::Analysis => self.fill_side_analysis(cx, &ticket, locale, symbol),
             Side::Order => {}
+        }
+    }
+
+    /// The logo of a symbol by its key, else the mark drawn in its place and its colour.
+    fn symbol_badge(&self, one: &str) -> (String, String, Option<zt_ui::tokens::Rgba>) {
+        let found = self.instrument(one);
+        let source_id = found
+            .map(|one| one.source.as_str())
+            .unwrap_or_else(|| zt_core::market::symbols::source_of(one));
+        let sym_name = found
+            .map(|one| one.name.as_str())
+            .unwrap_or_else(|| short_name(one));
+        let logo_source = if found.is_some_and(|one| one.is_vn_stock()) {
+            zt_core::market::symbols::VN_STOCK
+        } else {
+            found
+                .and_then(|one| one.server.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(source_id)
+        };
+        let (mark, mark_tint) =
+            if let Some((m, c)) = zt_core::market::symbols::symbol_mark(sym_name) {
+                (m.to_string(), Some(zt_ui::tokens::rgb(c)))
+            } else {
+                let brand = found
+                    .and_then(|one| one.server.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| found.map_or("", |one| one.source_name()));
+                let (m, c) = zt_core::market::symbols::broker_mark(source_id, brand);
+                (m, Some(zt_ui::tokens::rgb(c)))
+            };
+        (format!("{logo_source}|{sym_name}"), mark, mark_tint)
+    }
+
+    /// What the watchlist tells about the chart's symbol: its daily candles are asked for once.
+    fn symbol_card(
+        &mut self,
+        cx: &mut Cx,
+        symbol: &str,
+        digits: usize,
+    ) -> crate::features::trading::symbol_card::Card {
+        use crate::features::trading::symbol_card::{periods, Card};
+        let daily_tf = zt_core::market::Timeframe::parse("1d");
+        if let Some(tf) = daily_tf {
+            self.market
+                .fetch_analysis_candles(cx, symbol, tf, 400, false);
+        }
+        let daily = daily_tf
+            .and_then(|tf| self.market.side(symbol, tf))
+            .unwrap_or(&[]);
+        let tick = self.trading.ticks.get(symbol).map(|one| one.bid);
+        let last = tick
+            .filter(|one| *one > 0.0)
+            .or_else(|| daily.last().map(|one| one.close))
+            .unwrap_or(0.0);
+        let found = self.instrument(symbol);
+        let digits = found
+            .and_then(|one| one.digits)
+            .map_or(digits, |one| one as usize);
+        let before = daily.len().checked_sub(2).map(|at| daily[at].close);
+        let change = before.filter(|one| *one > 0.0 && last > 0.0).map(|before| {
+            let moved = last - before;
+            let text = format!("{moved:+.digits$} ({:+.2}%)", moved / before * 100.0);
+            (text, moved >= 0.0)
+        });
+        let (logo_key, mark, mark_tint) = self.symbol_badge(symbol);
+        Card {
+            name: found.map_or_else(|| short_name(symbol).to_string(), |one| one.name.clone()),
+            about: found
+                .and_then(|one| one.display_name.clone())
+                .unwrap_or_default(),
+            source: found.map_or(String::new(), |one| one.source_name().to_string()),
+            logo_key,
+            mark,
+            mark_tint,
+            price: if last > 0.0 {
+                trim(price(last, digits))
+            } else {
+                "—".into()
+            },
+            change,
+            periods: periods(daily, last),
+            performance: self.locale.text(Message::SymbolPerformance).to_string(),
         }
     }
 
@@ -62,33 +152,7 @@ impl App {
                     Some(value) => trim(price(value, digits)),
                     None => "—".into(),
                 };
-                let source_id = found
-                    .map(|one| one.source.as_str())
-                    .unwrap_or_else(|| zt_core::market::symbols::source_of(one));
-                let sym_name = found
-                    .map(|one| one.name.as_str())
-                    .unwrap_or_else(|| short_name(one));
-                let logo_source = if found.is_some_and(|one| one.is_vn_stock()) {
-                    zt_core::market::symbols::VN_STOCK
-                } else {
-                    found
-                        .and_then(|one| one.server.as_deref())
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(source_id)
-                };
-                let (mark, mark_tint) =
-                    if let Some((m, c)) = zt_core::market::symbols::symbol_mark(sym_name) {
-                        (m.to_string(), Some(zt_ui::tokens::rgb(c)))
-                    } else {
-                        let brand = found
-                            .and_then(|one| one.server.as_deref())
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or_else(|| found.map_or("", |one| one.source_name()));
-                        let (m, c) = zt_core::market::symbols::broker_mark(source_id, brand);
-                        (m, Some(zt_ui::tokens::rgb(c)))
-                    };
+                let (logo_key, mark, mark_tint) = self.symbol_badge(one);
                 Row {
                     cells: vec![
                         (short_name(one).to_string(), Tint::Plain),
@@ -99,7 +163,7 @@ impl App {
                         (quote(tick.map(|one| one.ask)), Tint::Down),
                     ],
                     star: Some(self.desk.favourites.contains(one)),
-                    logo_key: format!("{logo_source}|{sym_name}"),
+                    logo_key,
                     mark,
                     mark_tint,
                     ..Default::default()
@@ -178,6 +242,8 @@ impl App {
                 }
             })
             .collect();
+        let ask_rows = asks.len();
+        let has_book = !asks.is_empty() || !bids.is_empty();
         let best_bid = bids.first().map(|one| one.price);
         let best_ask = asks.last().map(|one| one.price);
         let spread = best_ask.zip(best_bid).map(|(ask, bid)| ask - bid);
@@ -214,6 +280,11 @@ impl App {
             footer,
             (columns, rows, empty),
         );
+        // Opens on where the asks meet the bids; the person's scrolling is left alone after.
+        if has_book {
+            let line = crate::features::trading::table::line_after(ask_rows);
+            ticket.centre_side(cx, Some(symbol), line);
+        }
     }
 
     /// Populates the right-side Technical Analysis tab and meter.

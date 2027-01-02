@@ -29,6 +29,15 @@ impl App {
                 self.with_pane(cx, place, |cx, pane| found = pane.spot(cx, path));
                 found
             }
+            Aim::PaneRow(path, row) => {
+                let (place, mut found) = (self.command_place(cx, command), None);
+                self.with_pane(cx, place, |cx, pane| found = pane.picker_row(cx, path, row));
+                let place = found.and_then(usable)?;
+                return Some(dvec2(
+                    place.pos.x + place.size.x.min(120.0) * 0.45,
+                    place.center().y,
+                ));
+            }
             Aim::PaneMenu(row) => {
                 let (place, mut found) = (self.command_place(cx, command), None);
                 self.with_pane(cx, place, |cx, pane| {
@@ -195,6 +204,18 @@ impl App {
             Deed::Close(path) => {
                 self.ui.popover(cx, path).close(cx);
                 None
+            }
+            Deed::PaneOpen(path) => {
+                let place = self.command_place(cx, command);
+                self.activate(cx, place);
+                self.with_pane(cx, place, |cx, pane| pane.open_picker(cx, path));
+                None
+            }
+            Deed::PaneDoClose(path) => {
+                let place = self.command_place(cx, command);
+                let outcome = self.ai_execute(cx, command);
+                self.with_pane(cx, place, |cx, pane| pane.close_picker(cx, path));
+                Some(outcome)
             }
             Deed::Focus => {
                 if let Some(chart) = command.chart().filter(|one| *one < self.charts(cx).len()) {

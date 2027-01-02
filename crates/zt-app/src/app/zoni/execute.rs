@@ -55,6 +55,23 @@ impl App {
                 self.edit_charts(cx, |tabs| tabs.set_drawn(&blocks));
             }
             Command::FocusChart(_) => {}
+            Command::ZoomChart { on, .. } => {
+                if count < 2 {
+                    return Err("There is only one chart: nothing to enlarge.".into());
+                }
+                let place = self.place(cx);
+                let solo = self.with_grid(cx, |_, grid| grid.solo()).flatten();
+                let toggle = match (on, solo) {
+                    (true, Some(shown)) if shown == place => None,
+                    (true, _) => Some(place),
+                    (false, Some(shown)) => Some(shown),
+                    (false, None) => None,
+                };
+                if let Some(place) = toggle {
+                    self.with_grid(cx, |cx, grid| grid.toggle_solo(cx, place));
+                    self.refresh_panes(cx);
+                }
+            }
             Command::Timeframe { timeframe, .. } => self.pick_timeframe(cx, *timeframe),
             Command::ChartType { kind, .. } => return self.exec_chart_type(cx, kind),
             Command::Symbol { symbol, source, .. } => return self.exec_symbol(cx, symbol, source),

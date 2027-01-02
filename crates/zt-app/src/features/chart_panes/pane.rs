@@ -28,8 +28,8 @@ use zt_studies::Change;
 use zt_studies::Indicator;
 use zt_ui::{
     components::{
-        Icon, MenuEntry, MenuItem, ZtButtonWidgetExt, ZtButtonWidgetRefExt, ZtLoaderWidgetExt,
-        ZtMenuWidgetRefExt, ZtNotch, NOTCH_HEIGHT,
+        Icon, MenuEntry, MenuItem, ZtButtonWidgetExt, ZtButtonWidgetRefExt, ZtDateTimeAction,
+        ZtDateTimeWidgetRefExt, ZtLoaderWidgetExt, ZtMenuWidgetRefExt, ZtNotch, NOTCH_HEIGHT,
     },
     tokens::Palette,
 };
@@ -74,6 +74,18 @@ mod dsl {
                     padding: Inset{top: 42 right: #(PRICE_AXIS)}
                     align: Align{x: 0.5 y: 0.0}
                     drawing_bar := DrawingBar{}
+                }
+                go_to := ZtPopover{
+                    trigger: Manual
+                    offset: 0
+                    content := ZtPanel{
+                        width: 276
+                        padding: 10
+                        surface: Surface.Card
+                        edges: Inset{top: 1 right: 1 bottom: 1 left: 1}
+                        radius: 8
+                        go_to_picker := ZtDateTime{}
+                    }
                 }
                 words_editor := WordsEditor{}
                 tree := DrawingTree{}
@@ -177,6 +189,7 @@ mod dsl {
                         }
                         tree_button := ZtIconButton{ width: 26 height: 24 icon: IconName.ListTree icon_size: 13 icon_stroke: 1.7 radius: 4 tone: Tone.Muted }
                         replay_join := ZtIconButton{ width: 26 height: 24 icon: IconName.History icon_size: 13 icon_stroke: 1.7 radius: 4 tone: Tone.Muted }
+                        expand_button := ZtIconButton{ width: 26 height: 24 icon: IconName.Expand icon_size: 13 icon_stroke: 1.7 radius: 4 tone: Tone.Muted }
                     }
                 }
             }
@@ -240,6 +253,10 @@ pub enum PaneAction {
     /// A candle was chosen for the replay: when it closed.
     ReplayPicked(i64),
     ReplayJoin,
+    /// Fill the room of all the charts, or give it back.
+    Expand,
+    /// Its time axis moved: the time at the right edge, and seconds per pixel.
+    TimeView(f64, f64),
     /// A place of the quick ring was picked.
     Ring(usize),
     #[default]
@@ -259,6 +276,8 @@ pub struct PaneState<'a> {
     /// One of several charts: its corners hold its symbol and interval.
     pub several: bool,
     pub replay_joined: bool,
+    /// It fills the room of all the charts for now.
+    pub solo: bool,
     pub replay_lead: bool,
     /// A replay is running on some chart.
     pub replay_on: bool,
@@ -322,6 +341,9 @@ pub struct ChartPane {
     /// The price the menu offers to copy.
     #[rust]
     menu_price: String,
+    /// Where the menu was opened, for what it opens next.
+    #[rust]
+    menu_at: Vec2d,
     #[rust]
     level_choices: Vec<crate::features::chart::TradeLevel>,
     #[rust]
@@ -391,6 +413,17 @@ impl ChartPane {
             Message::ReplaySyncTip
         };
         replay.set_tooltip(cx, locale.text(tip));
+        let expand = self.view.zt_button(cx, ids!(expand_button));
+        let (icon, tip) = if state.solo {
+            (Icon::Shrink, Message::ChartShrinkTip)
+        } else {
+            (Icon::Expand, Message::ChartExpandTip)
+        };
+        expand.update(cx, |button| {
+            button.icon = icon;
+            button.active = state.solo;
+        });
+        expand.set_tooltip(cx, locale.text(tip));
         let button = self.view.zt_button(cx, ids!(settings_button));
         button.set_tooltip(cx, locale.text(Message::ChartSettings));
         if state.several {
@@ -1114,6 +1147,27 @@ impl ChartPane {
         (widget.visible() && rect.size.x > 1.0 && rect.size.y > 1.0).then_some(rect)
     }
 
+    /// Opens one of the pane's pickers, such as its timeframe, the way a press on it would.
+    pub fn open_picker(&self, cx: &mut Cx, path: &[LiveId]) {
+        let popup = self.view.menu_picker(cx, path).popover(cx, ids!(popup));
+        if !popup.is_open() {
+            popup.open(cx);
+        }
+    }
+
+    pub fn close_picker(&self, cx: &mut Cx, path: &[LiveId]) {
+        self.view
+            .menu_picker(cx, path)
+            .popover(cx, ids!(popup))
+            .close(cx);
+    }
+
+    /// Where a row of one of the pane's open pickers is.
+    pub fn picker_row(&self, cx: &mut Cx, path: &[LiveId], row: LiveId) -> Option<Rect> {
+        let popup = self.view.menu_picker(cx, path).popover(cx, ids!(popup));
+        popup.content().zt_menu(cx, ids!(menu)).place_of(cx, row)
+    }
+
     /// The pane's own Indicators menu.
     pub fn indicator_menu(&self, cx: &Cx) -> crate::features::indicators::IndicatorMenuRef {
         self.view.indicator_menu(cx, ids!(indicators))
@@ -1143,17 +1197,66 @@ impl ChartPane {
 
     fn open_menu(&mut self, cx: &mut Cx, at: Vec2d, price: Option<String>, compact: bool) {
         let wanted = price.as_deref().and_then(|one| one.parse::<f64>().ok());
-        let (mut above, mut drawings) = (None, 0);
+        let (mut above, mut drawings, mut prices_set) = (None, 0, false);
         self.with_chart(cx, |_, chart| {
             drawings = chart.board().drawings().len();
+            prices_set = chart.prices_set();
             let ((quote, _), offset) = (chart.quote(), chart.decimals_shown().1);
             above = wanted
                 .zip(quote)
                 .map(|(at, (bid, ask))| at - offset > (bid + ask) / 2.0);
         });
-        let entries = chart_entries(price.as_deref(), above, compact, drawings, self.locale);
+        let entries = chart_entries(
+            price.as_deref(),
+            above,
+            compact,
+            drawings,
+            prices_set,
+            self.locale,
+        );
         self.menu_price = price.unwrap_or_default();
+        self.menu_at = at;
         self.open_entries(cx, at, entries);
+    }
+
+    /// A calendar where the menu was opened: the chart then shows that moment.
+    fn open_go_to(&mut self, cx: &mut Cx) {
+        let (days, buttons) = match self.locale {
+            Locale::Vi => (
+                ["T2", "T3", "T4", "T5", "T6", "T7", "CN"],
+                ["Bây giờ", "Xoá", "Đi tới"],
+            ),
+            Locale::En => (
+                ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+                ["Now", "Clear", "Go to"],
+            ),
+        };
+        let popup = self.view.popover(cx, ids!(go_to));
+        let picker = popup.content().zt_date_time(cx, ids!(go_to_picker));
+        picker.set_words(days.map(String::from), buttons.map(String::from));
+        let now = Cx::time_now() as i64;
+        let local = now + time_zone::offset(&self.zone.0, now).unwrap_or(0) * 60;
+        picker.show(cx, None, local.div_euclid(86_400));
+        let place = Rect {
+            pos: self.menu_at,
+            size: dvec2(1.0, 1.0),
+        };
+        popup.open_at(cx, place);
+    }
+
+    fn handle_go_to(&mut self, cx: &mut Cx, actions: &Actions) {
+        let popup = self.view.popover(cx, ids!(go_to));
+        let picker = popup.content().zt_date_time(cx, ids!(go_to_picker));
+        let Some(picked) = picker.picked(actions) else {
+            return;
+        };
+        popup.close(cx);
+        if let ZtDateTimeAction::Picked(local) = picked {
+            // The calendar reads the chart's own clock.
+            let offset = time_zone::offset(&self.zone.0, local).unwrap_or(0) * 60;
+            let at = local - offset;
+            self.with_chart(cx, |cx, chart| chart.go_to(cx, at));
+        }
     }
 
     fn open_drawing_menu(&mut self, cx: &mut Cx, at: Vec2d) {
@@ -1205,6 +1308,8 @@ impl ChartPane {
         }
         match picked {
             live_id!(reset) => self.with_chart(cx, |cx, chart| chart.reset_view(cx)),
+            live_id!(fit_prices) => self.with_chart(cx, |cx, chart| chart.fit_prices(cx)),
+            live_id!(go_to_date) => self.open_go_to(cx),
             live_id!(copy) => {
                 let price = self.menu_price.clone();
                 self.tell(cx, PaneAction::CopyPrice(price));
@@ -1255,6 +1360,7 @@ impl ChartPane {
             (ids!(problem_retry), PaneAction::Retry),
             (ids!(settings_button), PaneAction::Settings),
             (ids!(replay_join), PaneAction::ReplayJoin),
+            (ids!(expand_button), PaneAction::Expand),
         ] {
             if self.view.zt_button(cx, id).clicked(actions) {
                 self.tell(cx, action);
@@ -1279,6 +1385,7 @@ impl ChartPane {
                 self.tell(cx, PaneAction::Zone(zone));
             }
         }
+        self.handle_go_to(cx, actions);
         let popup = self.view.popover(cx, ids!(chart_popup));
         let menu = popup.content().zt_menu(cx, ids!(chart_menu));
         if let Some(picked) = menu.selected(actions) {
@@ -1295,6 +1402,9 @@ impl ChartPane {
         for action in actions.filter_widget_actions_cast::<ChartAction>(chart) {
             match action {
                 ChartAction::NeedHistory => self.tell(cx, PaneAction::NeedHistory),
+                ChartAction::TimeView(right, seconds) => {
+                    self.tell(cx, PaneAction::TimeView(right, seconds));
+                }
                 ChartAction::Menu(at, price) => self.open_menu(cx, at, price, false),
                 ChartAction::PriceMenu(at, price) => self.open_menu(cx, at, Some(price), true),
                 ChartAction::LevelCluster(at, levels) => {

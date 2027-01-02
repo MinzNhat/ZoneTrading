@@ -54,6 +54,8 @@ pub enum GridAction {
     Tracks(Tracks),
     /// The room became as narrow as on a phone, or wide again.
     Resized,
+    /// Pressed beside the chart that fills the room: all of them come back.
+    LeaveSolo(usize),
     #[default]
     None,
 }
@@ -100,7 +102,31 @@ pub struct ChartGrid {
     /// Left, top, right and bottom: room kept for the docked drawing toolbar.
     #[rust]
     inset: [f64; 4],
+    /// The chart that fills the room of all of them for now; the others wait unseen.
+    #[rust]
+    solo: Option<usize>,
+    /// The chart growing back into its place after it filled the room.
+    #[rust]
+    leaving: Option<usize>,
+    /// How far the chart has grown out of its place, 0 to 1, where it is going, and when it
+    /// last moved.
+    #[rust]
+    zoom: f64,
+    #[rust]
+    zoom_goal: f64,
+    #[rust]
+    zoom_at: f64,
+    #[rust]
+    zoom_frame: NextFrame,
+    /// The chart that fills the room is drawn in a list of its own, above the others.
+    #[rust]
+    solo_list: Option<DrawList2d>,
 }
+
+/// How long the chart takes to grow out of its place or back into it.
+const ZOOM_SECONDS: f64 = 0.22;
+/// The room left around the grown chart, where the others show behind it.
+const ZOOM_PAD: f64 = 12.0;
 
 impl ChartGrid {
     /// Where the charts are drawn, on the window.
@@ -130,9 +156,95 @@ impl ChartGrid {
         self.phone
     }
 
+    /// The chart that fills the room for now, if one does.
+    pub fn solo(&self) -> Option<usize> {
+        self.solo
+            .filter(|place| self.shape.count() > 1 && *place < self.shape.count())
+    }
+
+    /// Lets this chart fill the room of all of them, or gives the room back to all.
+    pub fn toggle_solo(&mut self, cx: &mut Cx, place: usize) {
+        if self.solo() == Some(place) {
+            self.solo = None;
+            self.leaving = Some(place);
+            self.zoom_goal = 0.0;
+        } else {
+            if self.leaving != Some(place) {
+                self.zoom = 0.0;
+            }
+            self.solo = Some(place);
+            self.leaving = None;
+            self.zoom_goal = 1.0;
+        }
+        self.zoom_at = Cx::time_now();
+        self.zoom_frame = cx.new_next_frame();
+        self.moving = None;
+        self.drop_target = None;
+        self.hovered = None;
+        self.view.redraw(cx);
+    }
+
+    /// Where each chart lies in the room.
+    fn places(&self, line: f64) -> Vec<zt_core::layout::arrangement::Place> {
+        let size = self.room.size;
+        self.tracks.places(&self.shape, size.x, size.y, line)
+    }
+
+    /// Where the chart that fills the room lies once grown: the room, less a margin where the
+    /// others show behind it.
+    fn solo_rect(&self) -> Rect {
+        let pad = if self.room.size.x.min(self.room.size.y) > 360.0 {
+            ZOOM_PAD
+        } else {
+            0.0
+        };
+        rect(
+            self.room.pos.x + pad,
+            self.room.pos.y + pad,
+            (self.room.size.x - pad * 2.0).max(0.0),
+            (self.room.size.y - pad * 2.0).max(0.0),
+        )
+    }
+
+    /// Where a growing chart is drawn: between its place and the room, eased.
+    fn zoom_rect(&self, from: Rect) -> Rect {
+        let t = 1.0 - (1.0 - self.zoom.clamp(0.0, 1.0)).powi(3);
+        let to = self.solo_rect();
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        rect(
+            mix(from.pos.x, to.pos.x),
+            mix(from.pos.y, to.pos.y),
+            mix(from.size.x, to.size.x),
+            mix(from.size.y, to.size.y),
+        )
+    }
+
+    fn step_zoom(&mut self, cx: &mut Cx, event: &Event) {
+        if self.zoom_frame.is_event(event).is_none() {
+            return;
+        }
+        let now = Cx::time_now();
+        let step = (now - self.zoom_at).clamp(0.0, 0.05) / ZOOM_SECONDS;
+        self.zoom_at = now;
+        self.zoom = if self.zoom_goal > self.zoom {
+            (self.zoom + step).min(self.zoom_goal)
+        } else {
+            (self.zoom - step).max(self.zoom_goal)
+        };
+        if (self.zoom - self.zoom_goal).abs() > 1e-9 {
+            self.zoom_frame = cx.new_next_frame();
+        } else if self.zoom_goal == 0.0 {
+            self.leaving = None;
+        }
+        self.view.redraw(cx);
+    }
+
     pub fn arrange(&mut self, cx: &mut Cx, shape: &Shape, tracks: &Tracks) {
         self.make_panes(cx, shape.count());
         let other = self.shape != *shape;
+        if other {
+            self.solo = None;
+        }
         if other || (self.drag.is_none() && self.tracks != *tracks) {
             self.shape = shape.clone();
             self.tracks = tracks.clone();
@@ -178,8 +290,10 @@ impl ChartGrid {
     }
 
     fn place_at(&self, point: Vec2d) -> Option<usize> {
-        let size = self.room.size;
-        let places = self.tracks.places(&self.shape, size.x, size.y, 0.0);
+        if let Some(solo) = self.solo() {
+            return self.solo_rect().contains(point).then_some(solo);
+        }
+        let places = self.places(0.0);
         let at = point - self.room.pos;
         places.iter().position(|one| {
             (one.x..one.x + one.wide).contains(&at.x) && (one.y..one.y + one.tall).contains(&at.y)
@@ -200,6 +314,12 @@ impl ChartGrid {
         if cx.sweep_lock_area().is_none() {
             if let Some(place) = point.and_then(|point| self.place_at(point)) {
                 self.tell(cx, GridAction::Activate(place));
+            } else if let Some(solo) = self.solo() {
+                // Beside the grown chart, on the others behind it: they come back.
+                let beside = point.filter(|point| self.room.contains(*point));
+                if beside.is_some() {
+                    self.tell(cx, GridAction::LeaveSolo(solo));
+                }
             }
         }
     }
@@ -326,13 +446,19 @@ impl ChartGrid {
 
 impl Widget for ChartGrid {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+        self.step_zoom(cx, event);
         // Before the charts, which take every press that is left.
         self.handle_press(cx, event);
-        if self.shape.count() > 1 {
+        let solo = self.solo();
+        if self.shape.count() > 1 && solo.is_none() {
             self.handle_lines(cx, event);
             self.handle_grips(cx, event);
         }
-        for pane in self.panes.iter().take(self.shape.count()) {
+        for (place, pane) in self.panes.iter().enumerate().take(self.shape.count()) {
+            // A chart waiting unseen still hears what is not the pointer's: data, timers.
+            if solo.is_some_and(|one| one != place) && event.requires_visibility() {
+                continue;
+            }
             pane.handle_event(cx, event, scope);
         }
     }
@@ -363,18 +489,72 @@ impl Widget for ChartGrid {
                 self.tell(cx, GridAction::Resized);
             }
         }
-        let size = self.room.size;
-        let places = self.tracks.places(&self.shape, size.x, size.y, LINE);
-        for (pane, place) in self.panes.iter().zip(places.iter()) {
-            let walk = Walk {
-                abs_pos: Some(self.room.pos + dvec2(place.x, place.y)),
-                width: Size::Fixed(place.wide),
-                height: Size::Fixed(place.tall),
-                ..Walk::default()
-            };
-            pane.draw_walk_all(cx, scope, walk);
+        let places = self.places(LINE);
+        let solo = self.solo();
+        // The chart that fills the room, or still grows back into its place.
+        let grown = solo
+            .or(self.leaving)
+            .filter(|one| *one < self.shape.count());
+        let walk_at = |at: Rect| Walk {
+            abs_pos: Some(at.pos),
+            width: Size::Fixed(at.size.x),
+            height: Size::Fixed(at.size.y),
+            ..Walk::default()
+        };
+        let place_rect = |place: &zt_core::layout::arrangement::Place| {
+            rect(
+                self.room.pos.x + place.x,
+                self.room.pos.y + place.y,
+                place.wide,
+                place.tall,
+            )
+        };
+        for (index, (pane, place)) in self.panes.iter().zip(places.iter()).enumerate() {
+            if grown == Some(index) {
+                continue;
+            }
+            pane.draw_walk_all(cx, scope, walk_at(place_rect(place)));
         }
-        self.draw_lines(cx);
+        if let Some(index) = grown {
+            let palette = Theme::current(cx).palette();
+            // The others fade behind a veil; the grown chart comes above it, in a list of its
+            // own so none of the others' drawing lands on it.
+            let t = self.zoom.clamp(0.0, 1.0);
+            self.paint.layer(cx);
+            self.paint.face(
+                cx,
+                self.room,
+                alpha(palette.background, 0.55 * t as f32),
+                0.0,
+            );
+            let at = places.get(index).map_or(self.room, place_rect);
+            let at = self.zoom_rect(at);
+            let list = self.solo_list.get_or_insert_with(|| DrawList2d::new(cx));
+            list.begin_always(cx);
+            // The chart leaves parts of its room unpainted: the others must not show there.
+            self.paint.face(cx, at, palette.background, 0.0);
+            if let Some(pane) = self.panes.get(index) {
+                pane.draw_walk_all(cx, scope, walk_at(at));
+            }
+            let thin = 1.0 / cx.current_dpi_factor().max(1.0);
+            let edge = rect(
+                at.pos.x - thin,
+                at.pos.y - thin,
+                at.size.x + thin * 2.0,
+                at.size.y + thin * 2.0,
+            );
+            self.paint
+                .outlined(cx, edge, [0.0; 4], 0.0, alpha(palette.border, t as f32));
+            if let Some(list) = self.solo_list.as_mut() {
+                list.end(cx);
+            }
+        }
+        if grown.is_none() {
+            self.draw_lines(cx);
+        } else {
+            self.lines.clear();
+            self.line_areas.clear();
+        }
         if let Some(from) = self.moving {
             let palette = Theme::current(cx).palette();
             self.paint.layer(cx);

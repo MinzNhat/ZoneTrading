@@ -2,6 +2,7 @@
 //! keep room for it) or floating where its grip put it. Docked, it shows the groups of tools, each
 //! behind one button or spread out; floating, the starred favourites and one list of the rest.
 //! Both end with the measure, the magnet and a button that hides the bar until it is asked back.
+use super::stickers::StickerGridWidgetRefExt;
 use super::tools::{Hand, ToolsAction};
 use crate::i18n::{Locale, Message};
 use makepad_widgets::makepad_draw::event::TouchState;
@@ -50,6 +51,19 @@ mod dsl {
                     menu := ZtMenu{ row_height: 28 row_gap: 1 padding_x: 7 gap: 8 icon_size: 17 radius: 4 tallest: 440 }
                 }
             }
+            // The pictures behind the icon button.
+            stickers := ZtPopover{
+                trigger: Manual
+                offset: 4
+                content := ZtPanel{
+                    width: 306 height: 362
+                    padding: 1
+                    surface: Surface.Card
+                    edges: Inset{top: 1 right: 1 bottom: 1 left: 1}
+                    radius: 6
+                    grid := StickerGrid{}
+                }
+            }
         }
     }
 }
@@ -72,7 +86,7 @@ const FIRST: DVec2 = DVec2 { x: 8.0, y: 52.0 };
 /// A grip dropped this close to an edge of the charts docks the bar there.
 const SNAP: f64 = 64.0;
 /// These groups are always behind one button; the others spread out when there is room.
-const ALWAYS_GROUPED: [&str; 4] = ["channels", "fib", "patterns", "trade"];
+const ALWAYS_GROUPED: [&str; 5] = ["channels", "fib", "patterns", "trade", "stickers"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ToolSpot {
@@ -201,9 +215,15 @@ pub struct DrawingRail {
     /// The group whose list is open.
     #[rust]
     open: Option<Press>,
+    /// Which buttons are lit, in the order of `presses`: the mark in their corner is too.
+    #[rust]
+    lit: Vec<bool>,
 }
 
 fn group_icon(index: usize) -> Icon {
+    if GROUPS[index].id == "stickers" {
+        return Icon::Rocket;
+    }
     let id = match GROUPS[index].id {
         "lines" => "trendline",
         "channels" => "channel",
@@ -518,6 +538,7 @@ impl DrawingRail {
             })
             .collect();
         self.make_buttons(cx, presses.len());
+        let mut lit = Vec::with_capacity(presses.len());
         let (hand, locale) = (&self.hand, self.locale);
         for (button, press) in self.buttons.iter().zip(&presses) {
             let (icon, active, tip) = match press {
@@ -602,8 +623,10 @@ impl DrawingRail {
             });
             button.set_active(cx, active);
             button.set_tooltip(cx, &tip);
+            lit.push(active);
         }
         self.presses = presses;
+        self.lit = lit;
     }
 
     fn entries(&self, press: Press) -> Vec<MenuEntry> {
@@ -651,16 +674,8 @@ impl DrawingRail {
             popup.close(cx);
             return;
         }
-        let placement = match (self.look, self.vertical()) {
-            (Some(look), true) if look.docked && look.edge == Side::Right => {
-                PopoverPlacement::LeftStart
-            }
-            (_, true) => PopoverPlacement::RightStart,
-            (Some(look), false) if look.docked && look.edge == Side::Bottom => {
-                PopoverPlacement::TopStart
-            }
-            _ => PopoverPlacement::BottomStart,
-        };
+        self.view.popover(cx, ids!(stickers)).close(cx);
+        let placement = self.placement();
         if let Some(mut inner) = popup.borrow_mut() {
             inner.placement = placement;
         }
@@ -673,7 +688,24 @@ impl DrawingRail {
         popup.open_at(cx, at);
     }
 
+    /// A list opens beside the bar, away from the edge it is docked to.
+    fn placement(&self) -> PopoverPlacement {
+        match (self.look, self.vertical()) {
+            (Some(look), true) if look.docked && look.edge == Side::Right => {
+                PopoverPlacement::LeftStart
+            }
+            (_, true) => PopoverPlacement::RightStart,
+            (Some(look), false) if look.docked && look.edge == Side::Bottom => {
+                PopoverPlacement::TopStart
+            }
+            _ => PopoverPlacement::BottomStart,
+        }
+    }
+
     fn press(&mut self, cx: &mut Cx, press: Press, at: Rect) {
+        if Self::is_stickers(press) {
+            return self.open_stickers(cx, press, at);
+        }
         let action = match press {
             Press::Group(_) | Press::All => return self.open_list(cx, press, at),
             Press::Pointer => ToolsAction::Pointer,
@@ -700,7 +732,35 @@ impl DrawingRail {
     fn close_list(&mut self, cx: &mut Cx) {
         if self.open.take().is_some() {
             self.view.popover(cx, ids!(popup)).close(cx);
+            self.view.popover(cx, ids!(stickers)).close(cx);
         }
+    }
+
+    /// Whether `press` is the icon button: it opens the pictures rather than a list.
+    fn is_stickers(press: Press) -> bool {
+        match press {
+            Press::Group(index) => GROUPS[index].id == "stickers",
+            Press::Tool(tool) => tool.id == "sticker",
+            _ => false,
+        }
+    }
+
+    fn open_stickers(&mut self, cx: &mut Cx, press: Press, at: Rect) {
+        let was = self.open;
+        self.close_list(cx);
+        if was == Some(press) {
+            return;
+        }
+        let popup = self.view.popover(cx, ids!(stickers));
+        let placement = self.placement();
+        if let Some(mut inner) = popup.borrow_mut() {
+            inner.placement = placement;
+        }
+        let grid = popup.content().sticker_grid(cx, ids!(grid));
+        grid.show(cx, self.locale, &self.hand.sticker);
+        self.open = Some(press);
+        popup.open_at(cx, at);
+        self.dress(cx);
     }
 }
 
@@ -789,6 +849,9 @@ impl Widget for DrawingRail {
         self.view
             .widget(cx, ids!(popup))
             .handle_event(cx, event, scope);
+        self.view
+            .widget(cx, ids!(stickers))
+            .handle_event(cx, event, scope);
         for button in self.buttons.iter().take(self.presses.len()) {
             button.handle_event(cx, event, scope);
         }
@@ -858,9 +921,19 @@ impl Widget for DrawingRail {
             return;
         };
         let popup = self.view.popover(cx, ids!(popup));
+        let stickers = self.view.popover(cx, ids!(stickers));
         let gone = popup.closed(actions) || popup.dismissed(actions);
+        let gone = gone || stickers.closed(actions) || stickers.dismissed(actions);
         if gone && self.open.take().is_some() {
             self.dress(cx);
+        }
+        if let Some(emoji) = stickers
+            .content()
+            .sticker_grid(cx, ids!(grid))
+            .picked(actions)
+        {
+            self.close_list(cx);
+            cx.widget_action(self.widget_uid(), ToolsAction::Sticker(emoji));
         }
         let menu = popup.content().zt_menu(cx, ids!(menu));
         let tool_of = |id: LiveId| Tool::all().find(|one| LiveId::from_str(one.id) == id);
@@ -961,6 +1034,7 @@ impl Widget for DrawingRail {
         }
         let mut buttons = self.buttons.iter();
         let mut groups = Vec::new();
+        let mut shown = 0;
         for (item, place) in self.items.clone().iter().zip(self.places.clone()) {
             match item {
                 Item::Line => {
@@ -979,6 +1053,8 @@ impl Widget for DrawingRail {
                     self.paint.face(cx, line, palette.border, 0.0);
                 }
                 Item::Button(press) => {
+                    let lit = self.lit.get(shown).copied().unwrap_or(false);
+                    shown += 1;
                     if let Some(button) = buttons.next() {
                         let at = Walk {
                             abs_pos: Some(place.pos),
@@ -989,24 +1065,29 @@ impl Widget for DrawingRail {
                         button.draw_walk_all(cx, scope, at);
                     }
                     if matches!(press, Press::Group(_) | Press::All) {
-                        groups.push(place);
+                        groups.push((place, lit));
                     }
                 }
             }
         }
         // A small mark in the corner of a button that opens a list.
         self.paint.layer(cx);
-        for place in groups {
+        for (place, lit) in groups {
             // An arrow toward the corner, as the old toolbar has.
             let corner = place.pos + place.size - dvec2(7.5, 7.5);
             let mark = Rect {
                 pos: corner,
                 size: dvec2(7.0, 7.0),
             };
-            let ink = alpha(palette.muted, 0.8);
+            let ink = if lit {
+                palette.accent
+            } else {
+                alpha(palette.muted, 0.8)
+            };
             self.paint.icon(cx, Icon::ArrowDownRight, mark, 2.2, ink);
         }
         self.view.widget(cx, ids!(popup)).draw_all(cx, scope);
+        self.view.widget(cx, ids!(stickers)).draw_all(cx, scope);
         cx.end_turtle();
         DrawStep::done()
     }

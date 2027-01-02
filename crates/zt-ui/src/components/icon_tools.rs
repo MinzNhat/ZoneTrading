@@ -83,6 +83,7 @@ impl Icon {
             "price-label" => Self::ToolPriceLabel,
             "signpost" => Self::ToolSignpost,
             "flag-mark" => Self::ToolFlagMark,
+            "sticker" => Self::Rocket,
             _ => Self::None,
         }
     }

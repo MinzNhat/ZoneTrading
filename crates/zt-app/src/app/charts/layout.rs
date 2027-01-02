@@ -42,11 +42,26 @@ impl App {
         });
     }
 
+    /// Charts beside each other tell where their time axis is while they share one.
+    pub(in crate::app) fn link_charts(&mut self, cx: &mut Cx) {
+        let count = self.charts(cx).len();
+        let on = self.prefs.link_time && count > 1;
+        // The active chart leads when they start sharing.
+        let lead = self.place(cx);
+        for place in 0..count {
+            self.with_chart(cx, place, |cx, chart| {
+                chart.set_time_link(on, place == lead);
+                chart.redraw(cx);
+            });
+        }
+    }
+
     /// Symbol, look and status of every chart on screen.
     pub(in crate::app) fn refresh_panes(&mut self, cx: &mut Cx) {
         self.arrange_charts(cx);
         let charts = self.charts(cx);
         let several = charts.len() > 1;
+        let solo = self.with_grid(cx, |_, grid| grid.solo()).flatten();
         for (place, chart) in charts.iter().enumerate() {
             let symbol = self.market.symbol(place);
             let details = self.market.details(place);
@@ -68,6 +83,7 @@ impl App {
                 replay_joined: self.replay.lead == Some(place)
                     || self.replay.lead.is_some() && self.replay.joined.contains(&place),
                 replay_on: self.replay.lead.is_some(),
+                solo: solo == Some(place),
                 replay_lead: self.replay.lead == Some(place),
                 bar: self.prefs.bar,
                 palette: self.theme.palette(),
@@ -76,6 +92,7 @@ impl App {
             };
             self.with_pane(cx, place, |cx, pane| pane.show(cx, state));
         }
+        self.link_charts(cx);
         self.refresh_drawings(cx);
         self.refresh_indicators(cx);
         // The toolbar's intervals of the first chart load ahead, so switching shows at once.

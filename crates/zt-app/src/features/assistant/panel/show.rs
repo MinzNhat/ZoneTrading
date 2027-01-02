@@ -174,8 +174,10 @@ impl AssistantPanelRef {
             mcp_live: state.mcp_live,
             mcp_copied: state.mcp_copied,
             mcp_prompt_copied: state.mcp_prompt_copied,
+            mcp_quick: state.mcp_quick,
         };
         panel.show_settings_mcp(cx, &mcp_ctx);
+        panel.mcp_quick = state.mcp_quick;
         panel.models = state.models.to_vec();
         let seen = (
             state.bubbles_len,
@@ -236,6 +238,7 @@ struct McpSettingsCtx<'a> {
     mcp_live: bool,
     mcp_copied: bool,
     mcp_prompt_copied: bool,
+    mcp_quick: bool,
 }
 
 impl AssistantPanel {
@@ -274,7 +277,7 @@ impl AssistantPanel {
         }
         let send_btn = view.zt_button(cx, ids!(send));
         send_btn.update(cx, |button| {
-            button.icon = if busy { Icon::Square } else { Icon::Send };
+            button.icon = if busy { Icon::Square } else { Icon::ArrowUp };
         });
         send_btn.set_tooltip(cx, if busy { say(Word::Stop) } else { "" });
         view.widget(cx, ids!(pill_stop))
@@ -437,6 +440,10 @@ impl AssistantPanel {
             |cx: &mut Cx, path: &[LiveId], words: &str| view.widget(cx, path).set_text(cx, words);
         label(cx, ids!(mcp_note), say(Word::McpSteps));
         label(cx, ids!(mcp_warning), say(Word::McpWarning));
+        let skip = view.zt_button(cx, ids!(skip_motion));
+        skip.set_text(cx, say(Word::McpQuick));
+        skip.set_active(cx, ctx.mcp_quick);
+        skip.set_tooltip(cx, say(Word::McpQuickSub));
         let on = ctx.mcp_url.is_some();
         view.widget(cx, ids!(mcp_url)).set_visible(cx, on);
         label(cx, ids!(mcp_url_text), ctx.mcp_url.unwrap_or_default());

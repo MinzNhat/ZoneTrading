@@ -90,6 +90,10 @@ impl App {
                     self.refresh(cx);
                     self.refresh_rail(cx);
                 }
+                GridAction::LeaveSolo(place) => {
+                    self.with_grid(cx, |cx, grid| grid.toggle_solo(cx, place));
+                    self.refresh_panes(cx);
+                }
                 GridAction::None => {}
             }
         }
@@ -154,6 +158,20 @@ impl App {
             PaneAction::Look(change) => self.keep_look(cx, change),
             PaneAction::ReplayPicked(close) => self.replay_picked(cx, place, close),
             PaneAction::ReplayJoin => self.replay_join(cx, place),
+            PaneAction::TimeView(right, seconds) => {
+                if self.prefs.link_time {
+                    for other in (0..self.charts(cx).len()).filter(|one| *one != place) {
+                        self.with_chart(cx, other, |cx, chart| {
+                            chart.set_time_view(cx, right, seconds);
+                        });
+                    }
+                }
+            }
+            PaneAction::Expand => {
+                self.with_grid(cx, |cx, grid| grid.toggle_solo(cx, place));
+                self.activate(cx, place);
+                self.refresh_panes(cx);
+            }
             PaneAction::TradeLevel(moved) => self.move_level(cx, moved),
             PaneAction::Ring(at) => self.pick_ring(cx, place, at),
             PaneAction::ClusterSheet(levels) => self.open_cluster_sheet(cx, levels),

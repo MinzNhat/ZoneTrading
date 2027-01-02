@@ -162,7 +162,8 @@ impl App {
             tree_btn.set_active(cx, tree_on);
         }
         let picker = self.ui.arrangement_picker(cx, ids!(arrangement));
-        picker.show(cx, &open.shape, open.preset, self.locale);
+        let link = self.prefs.link_time;
+        picker.show(cx, &open.shape, open.preset, link, self.locale);
     }
 
     pub(in crate::app) fn pick_timeframe(&mut self, cx: &mut Cx, timeframe: Timeframe) {
@@ -228,6 +229,11 @@ impl App {
             Some("chart.typeCandles") => return self.pick_kind(cx, ChartKind::Candles),
             Some("chart.typeLine") => return self.pick_kind(cx, ChartKind::Line),
             Some("chart.toggleFootprint") => return self.pick_kind(cx, ChartKind::Footprint),
+            Some("chart.expand") if self.charts(cx).len() > 1 => {
+                let place = self.place(cx);
+                self.with_grid(cx, |cx, grid| grid.toggle_solo(cx, place));
+                return self.refresh_panes(cx);
+            }
             Some("replay.playPause") => {
                 return self.ui.replay_bar(cx, ids!(replay_bar)).toggle_playing(cx);
             }
@@ -287,6 +293,11 @@ impl App {
                 self.edit_charts(cx, |tabs| tabs.set_drawn(&blocks));
             }
             None => {}
+        }
+        if let Some(on) = picker.link_time(actions) {
+            self.prefs.link_time = on;
+            self.save_device(cx);
+            self.link_charts(cx);
         }
         let prompt = self.ui.interval_prompt(cx, ids!(interval_prompt));
         if let Some(timeframe) = prompt.picked(actions) {

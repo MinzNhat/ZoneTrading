@@ -22,7 +22,17 @@ impl App {
             None => "0".to_string(),
         };
         let scale = self.prefs.scale.text();
-        let text = format!("{theme} {locale} {zone} {bar} {hand} {accent} {scale}");
+        let link = if self.prefs.link_time {
+            "linked"
+        } else {
+            "free"
+        };
+        let quick = if self.prefs.zoni_quick {
+            "quick"
+        } else {
+            "shown"
+        };
+        let text = format!("{theme} {locale} {zone} {bar} {hand} {accent} {scale} {link} {quick}");
         self.device.save(cx, text.as_bytes());
         let look = self.look();
         self.prefs.appearance.put(cx, look);
@@ -120,6 +130,8 @@ impl App {
         let scale = words.next().and_then(|word| std::str::from_utf8(word).ok());
         self.prefs.scale =
             zt_application::preferences::ui_scale::UiScale::parse(scale.unwrap_or_default());
+        self.prefs.link_time = words.next() == Some(b"linked".as_slice());
+        self.prefs.zoni_quick = words.next() == Some(b"quick".as_slice());
     }
 
     /// Draws the interface at the size chosen on this device, for the screen the window is on.

@@ -1,4 +1,6 @@
 use crate::app::*;
+use serde_json::json;
+use zt_core::drawings::{Tool, FIRST_STICKER};
 
 impl App {
     /// Every chart gets the hand that draws, and the bar shows it.
@@ -10,8 +12,11 @@ impl App {
             steps = (chart.board().can_undo(), chart.board().can_redo());
         });
         (self.chart.hand.can_undo, self.chart.hand.can_redo) = steps;
-        let hand = self.chart.hand.clone();
         let looks = &self.looks.looks().defaults.clone();
+        let sticker = looks.get("sticker").and_then(|one| one.get("sticker"));
+        let sticker = sticker.and_then(Value::as_str).unwrap_or(FIRST_STICKER);
+        self.chart.hand.sticker = sticker.to_string();
+        let hand = self.chart.hand.clone();
         for place in 0..self.charts(cx).len() {
             self.with_chart(cx, place, |cx, chart| {
                 let board = chart.board();
@@ -108,6 +113,15 @@ impl App {
                     continue;
                 }
                 ToolsAction::Favour(tool) => hand.favour(tool),
+                ToolsAction::Sticker(emoji) => {
+                    hand.tool = Tool::of("sticker");
+                    let kept = self.looks.looks().defaults.get("sticker").cloned();
+                    let mut look = kept.filter(Value::is_object).unwrap_or_else(|| json!({}));
+                    look["sticker"] = emoji.into();
+                    self.looks
+                        .change(cx, LookChange::Default("sticker".into(), look));
+                    cx.global::<KeptLooks>().0 = self.looks.looks().clone();
+                }
                 ToolsAction::Pointer => hand.tool = None,
                 ToolsAction::Clear => {
                     let place = self.place(cx);

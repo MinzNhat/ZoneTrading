@@ -29,6 +29,9 @@ fn every_tool_has_settings() {
         if tool.id.ends_with("position") {
             value["type"] = "position".into();
         }
+        if tool.id == "sticker" {
+            value["sticker"] = crate::drawings::FIRST_STICKER.into();
+        }
         let one = drawing(value);
         // The page of looks shows a list of its own rather than rows.
         for page in pages(&one)

@@ -437,6 +437,54 @@ impl TradeTicketRef {
         self.borrow().map_or(Side::Order, |one| one.side)
     }
 
+    /// What the watchlist tells about the chart's symbol, or nothing on the other tabs.
+    /// Scrolls the side list so `line` (from its top) sits in the middle, once per `key`;
+    /// `None` forgets, so the next one is centred again.
+    pub fn centre_side(&self, cx: &mut Cx, key: Option<&str>, line: f64) {
+        let Some(mut ticket) = self.borrow_mut() else {
+            return;
+        };
+        let Some(key) = key else {
+            ticket.centred = None;
+            return;
+        };
+        if ticket.centred.as_deref() == Some(key) {
+            return;
+        }
+        let list = ticket.view.view(cx, ids!(side_scroll));
+        let high = list.area().rect(cx).size.y;
+        // Not laid out yet: the next fill tries again.
+        if high < 1.0 {
+            return;
+        }
+        list.set_scroll_pos(cx, dvec2(0.0, (line - high / 2.0).max(0.0)));
+        ticket.centred = Some(key.to_string());
+    }
+
+    pub fn show_card(
+        &self,
+        cx: &mut Cx,
+        card: Option<crate::features::trading::symbol_card::Card>,
+    ) {
+        use crate::features::trading::symbol_card::SymbolCardWidgetExt;
+        let Some(ticket) = self.borrow() else {
+            return;
+        };
+        let found = ticket.view.symbol_card(cx, ids!(watch_card));
+        found.set_visible(cx, card.is_some());
+        if let Some(card) = card {
+            found.set(cx, card);
+        }
+    }
+
+    /// Shows this tab, as a press on it would.
+    pub fn set_side(&self, cx: &mut Cx, side: Side) {
+        if let Some(mut ticket) = self.borrow_mut() {
+            ticket.side = side;
+            ticket.redraw(cx);
+        }
+    }
+
     pub fn visible_side_rows(&self, cx: &Cx) -> (usize, usize) {
         let Some(ticket) = self.borrow() else {
             return (0, 0);
@@ -518,8 +566,6 @@ impl TradeTicketRef {
             .set_placeholder(cx, placeholder);
         view.widget(cx, ids!(side_search))
             .set_visible(cx, search.is_some());
-        view.widget(cx, ids!(side_market))
-            .set_visible(cx, search.is_some());
         if let Some((markets, chosen)) = search {
             let entries = markets
                 .iter()
@@ -534,9 +580,11 @@ impl TradeTicketRef {
                 .collect();
             view.zt_menu(cx, ids!(side_market.menu))
                 .set_entries(cx, entries);
+            // The filter says which market it keeps, and is lit when it keeps only one.
             let shown = markets.get(chosen).map_or("", String::as_str);
-            view.zt_button(cx, ids!(side_market.trigger_button))
-                .set_text(cx, shown);
+            let filter = view.zt_button(cx, ids!(side_market.trigger_button));
+            filter.set_tooltip(cx, shown);
+            filter.set_active(cx, chosen > 0);
         }
         view.widget(cx, ids!(side_footer))
             .set_visible(cx, dom_footer.is_some());

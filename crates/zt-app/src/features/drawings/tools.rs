@@ -51,6 +51,8 @@ pub struct Hand {
     /// Not saved with the hand.
     pub can_undo: bool,
     pub can_redo: bool,
+    /// The picture the next sticker is. Kept with the looks, not with the hand.
+    pub sticker: String,
 }
 
 impl Hand {
@@ -94,6 +96,8 @@ pub enum ToolsAction {
     Magnet,
     Stay,
     Favour(Tool),
+    /// A picture chosen for the next sticker: it takes the sticker tool.
+    Sticker(&'static str),
     /// Puts the tool away: the plain pointer.
     Pointer,
     Clear,

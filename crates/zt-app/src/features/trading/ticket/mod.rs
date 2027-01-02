@@ -113,7 +113,9 @@ mod dsl {
                 ZtPanel{
                     width: Fill height: 34
                     flow: Right spacing: 5
-                    padding: Inset{left: 5 right: 5}
+                    // A little more below than above: the line under the row reads as
+                    // part of the gap, so centred buttons looked low.
+                    padding: Inset{left: 5 right: 5 bottom: 2}
                     align: Align{x: 0.0 y: 0.5}
                     edges: Inset{bottom: 1}
                     ZtSlideTabs{
@@ -132,7 +134,7 @@ mod dsl {
                     ZtPanel{
                         width: Fill height: Fit
                         flow: Down spacing: 7
-                        padding: Inset{top: 8 left: 8 right: 8 bottom: 7}
+                        padding: Inset{top: 8 left: 8 right: 8 bottom: 10}
                         edges: Inset{bottom: 1}
                         View{
                             width: Fill height: Fit flow: Right spacing: 6
@@ -140,12 +142,21 @@ mod dsl {
                             side_title := ZtLabel{ width: Fill size: 12 weight: Weight.Medium }
                             side_count := ZtLabel{ width: Fit size: 10 weight: Weight.Medium tone: Tone.Muted }
                         }
-                        side_search := ZtField{ visible: false height: 32 radius: 5 surface: Surface.Field }
-                        side_market := ZtSelect{
-                            visible: false
-                            width: Fill height: Fit
-                            trigger_button +: { width: Fill height: 32 radius: 5 padding_x: 10 size: 11 }
-                            content +: { width: 280 }
+                        // The markets sit behind a filter at the end of the search.
+                        side_search := ZtField{
+                            visible: false height: 28 radius: 5 surface: Surface.Field
+                            padding: Inset{left: 9 right: 2}
+                            side_market := ZtSelect{
+                                width: Fit height: Fit
+                                placement: BottomEnd
+                                trigger_button +: {
+                                    width: 24 height: 24 radius: 4 padding_x: 0 gap: 0 spread: false justify: 0.5
+                                    variant: ButtonVariant.Ghost tone: Tone.Muted
+                                    icon: IconName.ListFilter icon_size: 14 icon_stroke: 1.7
+                                    icon_end: IconName.None
+                                }
+                                content +: { width: 280 }
+                            }
                         }
                         side_text := ZtLabel{ width: Fill size: 10 tone: Tone.Muted wrap: true }
                         side_meter := View{
@@ -161,6 +172,7 @@ mod dsl {
                         width: Fill height: Fill
                         side_table := TradeTable{}
                     }
+                    watch_card := SymbolCard{ visible: false }
                     side_footer := ZtPanel{
                         visible: false
                         width: Fill height: 44
@@ -493,6 +505,9 @@ pub struct TradeTicket {
     source: ScriptObjectRef,
     #[deref]
     view: View,
+    /// The book last scrolled to its middle, so it is done once and then left to the person.
+    #[rust]
+    centred: Option<String>,
     #[rust(true)]
     buy: bool,
     #[rust]

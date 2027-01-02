@@ -117,6 +117,7 @@ impl App {
                 mcp_working: self.zoni.assistant.mcp.working,
                 mcp_on: self.zoni.assistant.mcp.on,
                 mcp_link: !self.zoni.assistant.mcp_link.is_empty(),
+                mcp_quick: self.prefs.zoni_quick,
             },
         );
         if ai_thinking {
